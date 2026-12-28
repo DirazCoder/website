@@ -7,18 +7,18 @@
     <meta name="theme-color" content="#000000">
     <meta name="description" content="AETHER AI assistant for conversation, writing, research, and creative work.">
     <title>AETHER // VOID | AI Assistant</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="vendor/tailwind.css">
     <!-- Prism.js — syntax highlighting (autoloader fetches language grammars on demand) -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.30.0/themes/prism-tomorrow.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.30.0/prism.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.30.0/plugins/autoloader/prism-autoloader.min.js"></script>
+    <link rel="stylesheet" href="vendor/prism-tomorrow.min.css">
+    <script src="vendor/prism.js"></script>
+    <script src="vendor/prism-autoloader.min.js"></script>
     <script>
         if (window.Prism?.plugins?.autoloader) {
-            Prism.plugins.autoloader.languages_path = 'https://cdnjs.cloudflare.com/ajax/libs/prism/1.30.0/components/';
+            Prism.plugins.autoloader.languages_path = 'vendor/prism-components/';
         }
     </script>
     <!-- DOMPurify — XSS sanitisation -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
+    <script src="vendor/purify.min.js"></script>
     <script src="artifact-core.js"></script>
     <script src="store-client.js"></script>
     <script src="shell.js"></script>
