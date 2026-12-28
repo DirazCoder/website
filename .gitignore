@@ -25,4 +25,5 @@ desktop.ini
 .vscode/
 .idea/
 *.swp
-*.swo
+*.swo# workspace editor build artifacts are committed intentionally (self-hosted);
+# nothing ignored here for them.

@@ -11339,6 +11339,10 @@ Please provide a detailed, well-structured response that directly addresses this
                                     if (json.tool === 'present_files') {
                                         this._beginPresentFiles(messageDiv, json.id, json.args?.files);
                                     }
+                                    if (json.tool === 'lib_edit_file') {
+                                        try { window.Workspace?.rememberToolCall(json.id, json.tool, json.args); }
+                                        catch { /* workspace not loaded */ }
+                                    }
                                 } else if (json.type === 'tool_result' && ['task_create', 'task_update'].includes(json.tool)) {
                                     if (json.result?.task_state && json.result?.message !== 'No change.') {
                                         this._acceptTaskState(json.result.task_state, messageDiv);
@@ -11397,7 +11401,7 @@ Please provide a detailed, well-structured response that directly addresses this
                                     // Workspace file cards + live editor sync for AI file edits.
                                     if (['lib_create_file', 'lib_edit_file'].includes(json.tool)) {
                                         try {
-                                            window.Workspace?.handleToolResult(json.tool, json.result, messageDiv);
+                                            window.Workspace?.handleToolResult(json.id, json.tool, json.result, messageDiv);
                                         } catch (e) { console.error('[Workspace] tool result hook failed:', e); }
                                     }
                                 } else if (json.type === 'task_state') {

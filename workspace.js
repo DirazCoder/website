@@ -624,27 +624,38 @@
     }
 
     // ── AI edits from the chat ──────────────────────────────────────────────
-    // Called by the SSE hook when lib_create_file / lib_edit_file results come
-    // in. Refreshes an open editor (re-applying ops on top of unsaved local
-    // changes, never clobbering them), updates the library if open, and adds a
-    // file card to the chat message.
+    // The SSE hook remembers lib_edit_file args (the ops) at tool_call time,
+    // then calls handleToolResult with the tool result. Refreshes an open
+    // editor (re-applying ops on top of unsaved local changes, never
+    // clobbering them), updates the library if open, and adds a file card.
 
-    function handleToolResult(tool, result, messageDiv) {
+    const pendingToolCalls = new Map();   // call id -> { tool, args }
+
+    function rememberToolCall(callId, tool, args) {
+        if (tool !== 'lib_edit_file' || !Array.isArray(args?.ops)) return;
+        if (pendingToolCalls.size > 50) pendingToolCalls.clear();
+        pendingToolCalls.set(String(callId), { tool, args });
+    }
+
+    function handleToolResult(callId, tool, result, messageDiv) {
         if (!result || typeof result !== 'object') return;
         const file = result.file;
         if (!file || !file.id) return;
         const created = tool === 'lib_create_file';
         const anchors = Array.isArray(result.anchors) ? result.anchors : null;
+        const remembered = pendingToolCalls.get(String(callId));
+        pendingToolCalls.delete(String(callId));
+        const ops = remembered?.args?.ops || null;
 
         const tab = tabOf(file.id);
         if (tab && !tab.loadFailed) {
-            syncOpenTab(tab, { version: file.version, anchors });
+            syncOpenTab(tab, { version: file.version, anchors, ops });
         }
         window.Library?.refreshFiles?.();
         if (messageDiv) appendFileCard(messageDiv, file, created, tool, result);
     }
 
-    async function syncOpenTab(tab, { version, anchors }) {
+    async function syncOpenTab(tab, { version, anchors, ops }) {
         if (tab.conflict) return;                       // banner already shown
         if (!tab.dirty) {
             // Clean tab (or a read-only projection): reload from the server.
@@ -655,14 +666,21 @@
         }
         // Dirty tab: re-apply the same ops on top of the local state so no
         // unsaved input is lost. The next save carries the new base version.
+        if (!tab.editor || !ops || !window.FilesCore) {
+            tab.conflict = true;
+            renderConflict(tab, version);
+            return;
+        }
         try {
-            const detail = await api('GET', `/api/files/${encodeURIComponent(tab.id)}`);
-            const applied = tab.editor.applyEdit ? tab.editor.applyEdit(detail.file.content, { version: detail.file.version }) : null;
-            if (applied === false) throw new Error('editor could not apply');
-            tab.file.version = detail.file.version;
+            const local = tab.editor.getContent();
+            const applied = window.FilesCore.applyOps(tab.file.type, local, ops);
+            if (!applied.ok) throw new Error(applied.error);
+            if (tab.editor.applyEdit(applied.content) === false) throw new Error('editor rejected the edit');
+            tab.file.version = version;
             if (anchors?.length) tab.editor.highlight?.(anchors);
             getComms()?.showToast?.(`AI edited "${tab.file.title}" — changes applied on top of yours.`);
-        } catch {
+        } catch (error) {
+            console.warn('[Workspace] Could not merge AI edit:', error);
             tab.conflict = true;
             renderConflict(tab, version);
         }
@@ -740,6 +758,7 @@
         isOpen: () => state.open,
         registerEditor,
         handleToolResult,
+        rememberToolCall,
         get activeFileId() { return activeId; },
         _tabs: tabs,
         _state: state
