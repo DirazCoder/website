@@ -1,0 +1,214 @@
+/* Your library: Recents, Artifacts, Chats. Flat per DESIGN.md. */
+
+.library-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 850;
+    background: rgba(0, 0, 0, 0.65);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.library-dialog {
+    width: min(900px, 100%);
+    height: min(640px, 100%);
+    display: flex;
+    flex-direction: column;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius-lg);
+    overflow: hidden;
+}
+
+.library-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--app-border-soft);
+}
+
+.library-bar h2 { font: 600 18px/1.2 var(--app-font); color: var(--app-text); }
+
+.library-actions { display: flex; gap: 8px; }
+
+.library-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--app-border-soft);
+}
+
+.library-toolbar input[type="search"] {
+    flex: 1;
+    min-width: 160px;
+    padding: 8px 12px;
+    background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius-md);
+    font: 400 13px/1.2 var(--app-font);
+    color: var(--app-text-2);
+}
+
+.library-toolbar select {
+    padding: 8px 10px;
+    background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius-md);
+    font: 400 13px/1.2 var(--app-font);
+    color: var(--app-text-2);
+}
+
+.library-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--app-border-soft);
+}
+
+.library-tabs button {
+    padding: 8px 14px;
+    background: transparent;
+    border: 0;
+    border-radius: var(--app-radius-md);
+    font: 400 14px/1.2 var(--app-font);
+    color: var(--app-muted);
+    cursor: pointer;
+}
+
+.library-tabs button:hover { color: #fff; background: var(--app-surface-hover); }
+.library-tabs button[aria-current="true"] { background: #343434; color: #fff; }
+
+.library-content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px clamp(16px, 3vw, 32px);
+}
+
+.library-status {
+    padding: 32px 16px;
+    text-align: center;
+    font: 400 13px/1.6 var(--app-font);
+    color: var(--app-muted);
+}
+
+.library-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 12px;
+    margin-bottom: 4px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--app-radius-md);
+    text-align: left;
+    cursor: pointer;
+}
+
+.library-item:hover { background: var(--app-surface-hover); }
+
+.library-item-main { flex: 1; min-width: 0; }
+
+.library-item-title {
+    font: 400 14px/1.3 var(--app-font);
+    color: var(--app-text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.library-item-sub {
+    font: 400 12px/1.4 var(--app-font);
+    color: var(--app-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.library-item-meta {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 400 11px/1.2 var(--app-font);
+    color: var(--app-muted);
+}
+
+.library-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border: 1px solid var(--app-border-input);
+    border-radius: 999px;
+    font: 400 11px/1.4 var(--app-font);
+    color: var(--app-muted);
+    white-space: nowrap;
+}
+
+.library-item-action {
+    padding: 4px 8px;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    font: 400 12px/1.2 var(--app-font);
+    color: var(--app-muted);
+    cursor: pointer;
+}
+
+.library-item-action:hover { color: #fff; background: var(--app-surface-hover); }
+.library-item-action.library-danger:hover { color: var(--app-danger); }
+
+.library-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+}
+
+.library-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+    background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius-md);
+    cursor: pointer;
+    text-align: left;
+}
+
+.library-card:hover { background: var(--app-surface-hover); }
+
+.library-card-preview {
+    min-height: 64px;
+    padding: 8px 10px;
+    background: rgba(0, 0, 0, 0.25);
+    border-radius: var(--app-radius);
+    font: 400 11px/1.4 ui-monospace, monospace;
+    color: var(--app-muted);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+}
+
+.library-card-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font: 400 11px/1.2 var(--app-font);
+    color: var(--app-muted);
+}
+
+@media (max-width: 640px) {
+    .library-dialog { height: 100dvh; border-radius: 0; }
+    .library-toolbar { flex-direction: column; align-items: stretch; }
+    .library-toolbar select { width: 100%; }
+    .library-grid { grid-template-columns: 1fr; }
+}

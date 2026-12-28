@@ -2604,6 +2604,14 @@ function handleStore(req, res, pathname) {
         return json(405, { error: 'Method not allowed' });
     }
 
+    if (pathname === '/api/store/artifacts' && req.method === 'GET') {
+        try {
+            return json(200, { artifacts: store.listArtifacts() });
+        } catch (e) {
+            return json(500, { error: e.message });
+        }
+    }
+
     if (pathname === '/api/store/settings') {
         if (req.method === 'GET') {
             return json(200, { settings: store.allSettings() });
@@ -4271,6 +4279,7 @@ const server = http.createServer((req, res) => {
         return;
     }
     if (pathname === '/api/store/chats' || pathname.startsWith('/api/store/chats/')
+        || pathname === '/api/store/artifacts'
         || pathname === '/api/store/settings' || pathname === '/api/store/search') {
         handleStore(req, res, pathname);
         return;

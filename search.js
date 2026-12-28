@@ -317,7 +317,7 @@
 
         // Sidebar link (only added once this screen exists — it does now).
         if (window.Shell?.registerSidebarLink) {
-            Shell.registerSidebarLink({
+            window.Shell.registerSidebarLink({
                 id: 'search',
                 label: 'Search',
                 hint: 'Ctrl+Shift+K',
