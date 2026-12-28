@@ -33,7 +33,7 @@ function normalizeRecipe(data) {
         return {
             amount,
             unit: clean(item?.unit, 20),
-            item: clean(item?.item, 120) || null
+            item: clean(item?.item || item?.name, 120) || null
         };
     }).filter(item => item.item);
     if (!ingredients.length) return { error: 'A recipe card needs ingredients with names.' };
@@ -42,8 +42,9 @@ function normalizeRecipe(data) {
         title: clean(data.title, 100) || 'Recipe',
         servings: Math.min(50, Math.max(1, Math.round(numberOrNull(data.servings) || 1))),
         ingredients,
-        steps: (Array.isArray(data.steps) ? data.steps : []).slice(0, 30).map((step, i) => `${i + 1}. ${cleanMultiline(step, 600, 3)}`).filter(Boolean),
-        timers: (Array.isArray(data.timers) ? data.timers : []).slice(0, 10).map(timer => ({
+        steps: (Array.isArray(data.steps) ? data.steps : []).slice(0, 30).map((step, i) => `${i + 1}. ${cleanMultiline(typeof step === 'string' ? step : step?.instruction || step?.text, 600, 3)}`).filter(Boolean),
+        timers: (Array.isArray(data.timers) ? data.timers : (Array.isArray(data.steps) ? data.steps : [])
+            .map((step, i) => ({ label: `Step ${i + 1}`, minutes: (numberOrNull(step?.timerSeconds) || 0) / 60 }))).slice(0, 10).map(timer => ({
             label: clean(timer?.label, 80) || 'Timer',
             minutes: Math.min(720, Math.max(0, Math.round(numberOrNull(timer?.minutes) || 0)))
         })).filter(timer => timer.minutes > 0)

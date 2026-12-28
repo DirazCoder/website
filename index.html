@@ -31,6 +31,7 @@
     <script src="screenshot.js"></script>
     <script src="design.js"></script>
     <script src="custom-models.js"></script>
+    <script src="tool-summary.js"></script>
     <script src="plugins.js"></script>
     <script src="weather-cards.js"></script>
     <script src="cards.js"></script>
@@ -6376,6 +6377,7 @@ const VizBlocks = (() => {
                 steps.forEach(step => { counts[step.verb] = (counts[step.verb] || 0) + 1; });
                 const summary = Object.entries(counts).map(([verb, count]) =>
                     verb === 'Ran' ? (count === 1 ? 'ran a command' : `ran ${count} commands`)
+                        : verb.includes('_') ? `used ${verb.replace(/_/g, ' ')}${count > 1 ? ` ×${count}` : ''}`
                         : (count === 1 ? `${verb.toLowerCase()} a file` : `${verb.toLowerCase()} ${count} files`)
                 ).join(', ');
                 const open = block ? block.dataset.open === '1' : !finalized;
@@ -6594,7 +6596,8 @@ const VizBlocks = (() => {
 
                     const args = step.request && typeof step.request === 'object' ? step.request : {};
                     let request = '';
-                    let language = 'json';
+                    let language = 'text';
+                    let requestCopy = '';
                     let requestLabel = 'Request';
                     if (step.tool === 'run_command') {
                         request = String(args.command || step.arg || '');
@@ -6606,20 +6609,22 @@ const VizBlocks = (() => {
                         language = ({ js:'javascript', jsx:'jsx', ts:'typescript', tsx:'tsx', py:'python', rs:'rust', sh:'bash', html:'html', htm:'html', xml:'xml', css:'css', json:'json', md:'markdown', go:'go', java:'java', sql:'sql', c:'c', h:'c', cpp:'cpp', cs:'csharp', rb:'ruby', yaml:'yaml', yml:'yaml', toml:'toml' })[ext] || 'text';
                         requestLabel = `Request · ${String(args.path || '')}`;
                     } else {
-                        try { request = JSON.stringify(args, null, 2); }
-                        catch { request = String(args); }
+                        request = window.summarizeToolData(args);
+                        requestCopy = JSON.stringify(args, null, 2);
                     }
-                    addBlock(details, requestLabel, String(request || ''), language, String(request || ''));
+                    addBlock(details, requestLabel, String(request || ''), language, String(requestCopy || request || ''));
                     if (['write_file', 'edit_file', 'delete_file'].includes(step.tool)) {
                         addLineDiffBlock(details, step.diff);
                     }
 
                     const response = String(step.response ?? step.output ?? '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
-                    const lines = response.split('\n');
+                    const readable = ['run_command', 'read_file'].includes(step.tool)
+                        ? response : window.summarizeToolData(response);
+                    const lines = readable.split('\n');
                     const long = lines.length > 500;
                     const shown = long && !ui.showAll
                         ? `${lines.slice(0, 100).join('\n')}\n\n… ${lines.length - 200} lines hidden …\n\n${lines.slice(-100).join('\n')}`
-                        : response || (step.state === 'active' ? 'Waiting for response…' : '(no output)');
+                        : readable || (step.state === 'active' ? 'Waiting for response…' : '(no output)');
                     const responseWrap = document.createElement('div');
                     responseWrap.style.cssText = 'margin-top:8px;border:1px solid rgba(255,255,255,.09);border-radius:6px;background:rgba(0,0,0,.3);overflow:hidden';
                     const responseHeading = document.createElement('div');
