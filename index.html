@@ -2968,8 +2968,8 @@ const VizBlocks = (() => {
         .settings-tabs button[aria-current] { background: #343434; color: #fff; }
         .settings-content { flex: 1; min-width: 0; overflow-y: auto; padding: 20px clamp(16px, 3vw, 32px); }
         .profile-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 72px; padding: 12px 0; border-bottom: 1px solid #333; font-size: 14px; }
-        #profile-name, #profile-work { width: min(100%, 280px); padding: 10px 12px; color: #eee; border: 1px solid #454545; border-radius: 10px; background: #2c2c2c; }
-        #profile-greet { width: 20px; height: 20px; accent-color: #3b82f6; }
+        #profile-name, #profile-work, .profile-row select { width: min(100%, 280px); padding: 10px 12px; color: #eee; border: 1px solid #454545; border-radius: 10px; background: #2c2c2c; }
+        #profile-greet, #look-scroll { width: 20px; height: 20px; accent-color: #3b82f6; }
         #profile-avatar { position: relative; display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; background: #2e9e7e center / cover; color: #fff; font-size: 22px; cursor: pointer; }
         #profile-avatar:hover::after, #profile-avatar:focus-visible::after { content: "✎"; position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.55); }
         #avatar-menu { position: fixed; inset: auto; margin: 0; width: 220px; padding: 6px; color: #eee; background: #303030; border: 1px solid #454545; border-radius: 12px; }
@@ -2977,6 +2977,15 @@ const VizBlocks = (() => {
         #avatar-menu > button:hover { background: #3d3d3d; }
         #avatar-choices:not([hidden]) { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 8px 6px 4px; }
         #avatar-choices button { width: 40px; height: 40px; padding: 0; color: #fff; font-size: 20px; border: 0; border-radius: 50%; }
+        #system .settings-content .glass-panel { padding: 0 0 24px !important; margin-bottom: 24px; border: 0 !important; border-bottom: 1px solid #333 !important; border-radius: 0 !important; background: none !important; backdrop-filter: none !important; }
+        #system .settings-content h3 > svg { display: none; }
+        :root[data-font="sans"] .chat-ai .message-content { font-family: system-ui, sans-serif !important; }
+        :root[data-font="serif"] .chat-ai .message-content { font-family: Georgia, serif !important; }
+        :root[data-font="mono"] .chat-ai .message-content { font-family: ui-monospace, monospace !important; }
+        :root[data-width="narrow"] #chat-history { padding-inline: max(8px, calc((100% - 680px) / 2)) !important; }
+        :root[data-width="medium"] #chat-history { padding-inline: max(8px, calc((100% - 900px) / 2)) !important; }
+        :root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
         #system [data-panel][hidden] { display: none !important; }
         @media (max-width: 640px) {
             .settings-body { flex-direction: column; }
@@ -3877,9 +3886,9 @@ const VizBlocks = (() => {
                 <div class="settings-body">
                 <nav class="settings-tabs" aria-label="Settings sections">
                     <button type="button" data-tab="profile" aria-current="page">Profile</button>
-                    <button type="button" data-tab="model">Model</button>
-                    <button type="button" data-tab="instructions">Instructions</button>
-                    <button type="button" data-tab="memory">Memory</button>
+                    <button type="button" data-tab="appearance">Appearance</button>
+                    <button type="button" data-tab="assistant">Your AETHER</button>
+                    <button type="button" data-tab="model">Capabilities</button>
                     <button type="button" data-tab="connectors">Connectors</button>
                     <button type="button" data-tab="export">Export</button>
                 </nav>
@@ -3915,6 +3924,12 @@ const VizBlocks = (() => {
                         </select>
                     </label>
                 </div>
+                <div data-panel="appearance" hidden>
+                    <label class="profile-row">Response font<select id="look-font"><option value="">Default</option><option value="sans">Sans</option><option value="serif">Serif</option><option value="mono">Mono</option></select></label>
+                    <label class="profile-row">Transcript width<select id="look-width"><option value="">Default</option><option value="narrow">Narrow</option><option value="medium">Medium</option></select></label>
+                    <label class="profile-row">Motion<select id="look-motion"><option value="">System</option><option value="reduced">Reduced</option></select></label>
+                    <label class="profile-row">Scroll to the bottom on send<input type="checkbox" id="look-scroll"></label>
+                </div>
                 <div class="settings-panel" data-panel="model" hidden>
                     <div class="glass-panel">
                         <label for="model-selector" class="mb-2 block text-sm font-medium">AI model</label>
@@ -3925,6 +3940,24 @@ const VizBlocks = (() => {
                             <option value="flux">FLUX 3 Image Klein</option>
                         </select>
                         <p id="model-info-badge" class="mt-3 text-sm text-gray-400">Gemini 3.5 Flash Lite — Google AI model.</p>
+                        <div class="mt-3 space-y-2">
+                            <div class="flex items-center gap-2">
+                                <input type="checkbox" id="streaming-toggle" class="w-4 h-4" style="accent-color: #ffb300;" checked>
+                                <label for="streaming-toggle" class="text-xs text-gray-400">⚡ Enable streaming responses</label>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <input type="checkbox" id="typewriter-toggle" class="w-4 h-4" style="accent-color: #ffb300;">
+                                <label for="typewriter-toggle" class="text-xs text-gray-400">⌨ Smooth character-by-character rendering</label>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <input type="checkbox" id="reactions-toggle" class="w-4 h-4" style="accent-color: #ffb300;" checked>
+                                <label for="reactions-toggle" class="text-xs text-gray-400">💬 Show message reactions</label>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <input type="checkbox" id="charts-toggle" class="w-4 h-4" style="accent-color: #00f3ff;" checked>
+                                <label for="charts-toggle" class="text-xs text-gray-400">📊 Render charts &amp; diagrams in chat</label>
+                            </div>
+                        </div>
                     </div>
                 </div>
                 <div class="legacy-settings">
@@ -4183,7 +4216,7 @@ const VizBlocks = (() => {
                     </div>
 
                     <!-- Custom Prompt Configuration -->
-                    <div data-panel="instructions" hidden class="legacy-prompt-settings glass-panel p-4" style="border-color: rgba(255,179,0,0.3); background: linear-gradient(135deg, rgba(255,179,0,0.04) 0%, rgba(0,0,0,0) 100%);">
+                    <div data-panel="assistant" hidden class="legacy-prompt-settings glass-panel p-4" style="border-color: rgba(255,179,0,0.3); background: linear-gradient(135deg, rgba(255,179,0,0.04) 0%, rgba(0,0,0,0) 100%);">
                         <h3 class="font-bold tracking-wider mb-3 flex items-center gap-2" style="color: #ffb300;">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                             ✏ CUSTOM SYSTEM PROMPT
@@ -4203,28 +4236,10 @@ const VizBlocks = (() => {
                             <button id="save-prompt" class="cyber-btn text-xs py-2 px-4 flex-1" style="border-color: rgba(255,179,0,0.5); color: #ffb300;">SAVE PROMPT</button>
                             <button id="reset-prompt" class="cyber-btn text-xs py-2 px-4 border-gray-500 text-gray-400">RESET</button>
                         </div>
-                        <div class="mt-3 space-y-2">
-                            <div class="flex items-center gap-2">
-                                <input type="checkbox" id="streaming-toggle" class="w-4 h-4" style="accent-color: #ffb300;" checked>
-                                <label for="streaming-toggle" class="text-xs text-gray-400">⚡ Enable streaming responses</label>
-                            </div>
-                            <div class="flex items-center gap-2">
-                                <input type="checkbox" id="typewriter-toggle" class="w-4 h-4" style="accent-color: #ffb300;">
-                                <label for="typewriter-toggle" class="text-xs text-gray-400">⌨ Smooth character-by-character rendering</label>
-                            </div>
-                            <div class="flex items-center gap-2">
-                                <input type="checkbox" id="reactions-toggle" class="w-4 h-4" style="accent-color: #ffb300;" checked>
-                                <label for="reactions-toggle" class="text-xs text-gray-400">💬 Show message reactions</label>
-                            </div>
-                            <div class="flex items-center gap-2">
-                                <input type="checkbox" id="charts-toggle" class="w-4 h-4" style="accent-color: #00f3ff;" checked>
-                                <label for="charts-toggle" class="text-xs text-gray-400">📊 Render charts &amp; diagrams in chat</label>
-                            </div>
-                        </div>
                     </div>
 
                     <!-- Memory Management -->
-                    <div data-panel="memory" hidden class="legacy-memory-settings glass-panel p-4" style="border-color: rgba(157,0,255,0.3); background: linear-gradient(135deg, rgba(157,0,255,0.04) 0%, rgba(0,0,0,0) 100%);">
+                    <div data-panel="assistant" hidden class="legacy-memory-settings glass-panel p-4" style="border-color: rgba(157,0,255,0.3); background: linear-gradient(135deg, rgba(157,0,255,0.04) 0%, rgba(0,0,0,0) 100%);">
                         <h3 class="font-bold tracking-wider mb-3 flex items-center gap-2" style="color: #c084fc;">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
                             ◉ MEMORY CORE
@@ -4758,6 +4773,42 @@ const VizBlocks = (() => {
                 line.textContent = this.data.greet && this.data.name
                     ? `Hey ${this.data.name}, what can I help you with?`
                     : line.dataset.original;
+            }
+        };
+
+        // ============================================
+        // APPEARANCE (stored in this browser only)
+        // ============================================
+        const Appearance = {
+            data: { font: '', width: '', motion: '', scroll: true },
+
+            init() {
+                try {
+                    Object.assign(this.data, JSON.parse(localStorage.getItem('aether-appearance') || '{}'));
+                } catch (error) {
+                    console.warn('[Appearance] Could not load:', error);
+                }
+                for (const key of Object.keys(this.data)) {
+                    const control = document.getElementById(`look-${key}`);
+                    const prop = key === 'scroll' ? 'checked' : 'value';
+                    control[prop] = this.data[key];
+                    control.addEventListener('change', () => {
+                        this.data[key] = control[prop];
+                        try {
+                            localStorage.setItem('aether-appearance', JSON.stringify(this.data));
+                        } catch (error) {
+                            console.warn('[Appearance] Could not save:', error);
+                        }
+                        this.apply();
+                    });
+                }
+                this.apply();
+            },
+
+            apply() {
+                for (const key of ['font', 'width', 'motion']) {
+                    document.documentElement.dataset[key] = this.data[key];
+                }
             }
         };
 
@@ -9306,7 +9357,7 @@ const VizBlocks = (() => {
                 this.streamingContent = '';
                 this._imageHistoryMarker = null; // clear any stale marker
                 this.thinkingContent = '';
-                this._userScrolledUp = false; // re-enable auto-scroll for new message
+                this._userScrolledUp = !Appearance.data.scroll; // true keeps the reader where they are
                 const _stbBtnReset = document.getElementById('scroll-to-bottom-btn');
                 if (_stbBtnReset) _stbBtnReset.classList.add('hidden');
 
@@ -13159,6 +13210,7 @@ Please provide a detailed, well-structured response that directly addresses this
             Modal.init();
             Settings.init();
             Profile.init();
+            Appearance.init();
             Comms.init();
             Theme.init();
 
