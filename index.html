@@ -12396,7 +12396,7 @@ Please provide a detailed, well-structured response that directly addresses this
                         ? `<span class="text-green-400">CONNECTED · ${Number(s.toolCount) || 0} tools</span>`
                         : s.status === 'error'
                             ? `<span class="text-red-400">${String(s.error || 'Connection failed').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span>`
-                            : `<span class="text-gray-500">${s.url ? 'REMOTE URL · unsupported' : 'DISCONNECTED'}</span>`;
+                            : `<span class="text-gray-500">DISCONNECTED</span>`;
                     return `
                     <div class="flex items-center justify-between p-2 bg-black/30 rounded border border-green-400/20 text-xs">
                         <div>
@@ -12405,7 +12405,7 @@ Please provide a detailed, well-structured response that directly addresses this
                             <span class="block mt-1">${status}</span>
                         </div>
                         <div class="flex items-center gap-2 ml-2">
-                            ${s.url ? '' : `<button class="text-cyan-400 hover:text-cyan-300" data-mcp-action="${connected ? 'disconnect' : 'connect'}" data-mcp-id="${safeId}">${connected ? 'DISCONNECT' : 'CONNECT'}</button>`}
+                            <button class="text-cyan-400 hover:text-cyan-300" data-mcp-action="${connected ? 'disconnect' : 'connect'}" data-mcp-id="${safeId}">${connected ? 'DISCONNECT' : 'CONNECT'}</button>
                             <button class="text-red-400 hover:text-red-300" data-mcp-delete="${safeId}">✕</button>
                         </div>
                     </div>
