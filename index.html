@@ -2268,7 +2268,7 @@ const VizBlocks = (() => {
             header .text-lg { font-size: 14px !important; }
 
             /* Compact main margin */
-            #comms, #system { margin: 4px !important; }
+            #comms { margin: 4px !important; }
 
             /* Chat message tighter on mobile */
             .chat-message { padding: 6px 8px !important; }
@@ -2806,11 +2806,10 @@ const VizBlocks = (() => {
 
         #home, #arsenal, #intel { display: none !important; }
         #comms, #system {
-            margin: 0 !important;
             background: var(--clean-bg) !important;
             color: var(--clean-text) !important;
         }
-        #comms { padding: 0 !important; }
+        #comms { margin: 0 !important; padding: 0 !important; }
         #comms > .h-full {
             max-width: 100% !important;
             padding: 0 clamp(8px, 1vw, 16px) !important;
