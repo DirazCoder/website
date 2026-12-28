@@ -950,11 +950,55 @@
         try { return JSON.stringify(content).length; } catch { return 0; }
     }
 
+    // One-line preview for library cards. Cheap on purpose: no rendering.
+    function previewFile(type, content) {
+        if (!content || typeof content !== 'object') return '';
+        try {
+            switch (type) {
+                case 'doc': {
+                    for (const block of docBlocks(content)) {
+                        const text = docBlockText(block).trim();
+                        if (text) return text.slice(0, 120);
+                    }
+                    return 'Empty document';
+                }
+                case 'sheet': {
+                    const sheets = content.sheets || [];
+                    if (!sheets.length) return 'Empty spreadsheet';
+                    const first = sheets[0];
+                    const firstCell = (first.celldata || [])[0];
+                    const text = firstCell && firstCell.v && firstCell.v.v !== null ? String(firstCell.v.v) : '';
+                    return `${sheets.length} sheet${sheets.length === 1 ? '' : 's'}${text ? ` · ${text.slice(0, 60)}` : ' · empty'}`;
+                }
+                case 'slides': {
+                    const slides = content.slides || [];
+                    if (!slides.length) return 'Empty deck';
+                    return `${slides.length} slide${slides.length === 1 ? '' : 's'} · ${String(slides[0].title || 'Untitled').slice(0, 60)}`;
+                }
+                case 'board': {
+                    const count = (content.elements || []).length;
+                    return count ? `${count} element${count === 1 ? '' : 's'}` : 'Empty whiteboard';
+                }
+                case 'design': {
+                    let count = 0;
+                    const walk = node => {
+                        if (!node || typeof node !== 'object') return;
+                        count++;
+                        for (const child of node.components || []) walk(child);
+                    };
+                    walk((content.pages || [])[0]?.component);
+                    return count > 1 ? `${count - 1} component${count === 2 ? '' : 's'}` : 'Empty design';
+                }
+                default: return '';
+            }
+        } catch { return ''; }
+    }
+
     return {
         FILE_TYPES, TYPE_LABELS, TYPE_EXTENSIONS,
         MAX_CONTENT_BYTES, READ_PAGE_CHARS, SLIDE_LAYOUTS,
         createContent, normalizeContent, normalizeComment, createSlide,
-        applyOps, opAnchors, projectFile, readPage,
+        applyOps, opAnchors, projectFile, readPage, previewFile,
         docToMarkdown, markdownToDoc, docBlockText,
         cellRef, parseCellRef, uid,
         _OPS: OPS, _findSheet: findSheet, _buildBoardElement: buildBoardElement

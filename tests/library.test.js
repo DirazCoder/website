@@ -139,7 +139,7 @@ test('recents merges active chats and artifacts newest first', () => {
     }
     assert.equal(recentsIds.join('|'), expectedIds.join('|'),
         'archived chats never appear in recents');
-    const limited = Library._recentsItems(chats, artifacts, 2);
+    const limited = Library._recentsItems(chats, artifacts, [], 2);
     assert.equal(limited.length, 2);
 });
 
@@ -157,4 +157,48 @@ test('setChatArchived updates the entry, timestamps it and mirrors to the server
     assert.equal(stored.find(chat => chat.id === 'c1').archived, true);
     assert.equal(stored.find(chat => chat.id === 'c2').archived, true, 'other chats untouched');
     assert.equal(Library._setChatArchived('missing', true), false);
+});
+
+const sampleFiles = [
+    { id: 'f1', type: 'doc', title: 'Onboarding guide', version: 3, updated_at: 900, preview: 'Step one: install' },
+    { id: 'f2', type: 'sheet', title: 'Budget', version: 1, updated_at: 800, preview: '1 sheet · Item' },
+    { id: 'f3', type: 'slides', title: 'Pitch', version: 2, updated_at: 700, preview: '5 slides · Why us' },
+    { id: 'f4', type: 'doc', title: 'Deleted doc', version: 1, updated_at: 600, deleted_at: 123, preview: '' },
+    { id: 'bad' }
+];
+
+test('normalizeFiles sorts newest first and drops deleted and junk rows', () => {
+    const { context } = makeContext();
+    const Library = loadLibrary(context);
+    const files = Library._normalizeFiles(sampleFiles);
+    assert.equal(files.map(f => f.id).join('|'), 'f1|f2|f3');
+    assert.equal(files[0].type, 'doc');
+    assert.equal(files[0].version, 3);
+    assert.equal(files[0].preview, 'Step one: install');
+});
+
+test('filterFiles applies query and type filters', () => {
+    const { context } = makeContext();
+    const Library = loadLibrary(context);
+    const files = Library._normalizeFiles(sampleFiles);
+    const byType = Library._filterFiles(files, { query: '', type: 'doc' });
+    assert.equal(byType.map(f => f.id).join('|'), 'f1');
+    const byQuery = Library._filterFiles(files, { query: 'pitch', type: 'all' });
+    assert.equal(byQuery.map(f => f.id).join('|'), 'f3');
+    const byPreview = Library._filterFiles(files, { query: 'install', type: 'all' });
+    assert.equal(byPreview.map(f => f.id).join('|'), 'f1');
+    assert.equal(Library._filterFiles(files, { query: 'zzz', type: 'all' }).length, 0);
+});
+
+test('recents merges chats, artifacts and files newest first', () => {
+    const { context } = makeContext();
+    const Library = loadLibrary(context);
+    const items = Library._recentsItems(
+        Library._normalizeChats(sampleChats),
+        Library._normalizeArtifacts(sampleArtifacts),
+        Library._normalizeFiles(sampleFiles)
+    );
+    const kinds = items.map(item => `${item.kind}:${item.item.id}`).join('|');
+    assert.equal(kinds, 'file:f1|file:f2|artifact:a2|file:f3|artifact:a1|chat:c1|chat:c3|artifact:a3');
+    assert.equal(items[0].at, 900);
 });

@@ -415,6 +415,18 @@ function getFile(id, { withContent = true, includeDeleted = true } = {}) {
     return parseFileRow(row, { withContent });
 }
 
+// id → parsed content, for building library previews without loading full rows.
+function getFilesContent(ids) {
+    const list = (Array.isArray(ids) ? ids : []).map(String).filter(Boolean).slice(0, 100);
+    const out = new Map();
+    if (!list.length) return out;
+    const placeholders = list.map(() => '?').join(',');
+    for (const row of requireDb().prepare(`SELECT id, content FROM files WHERE id IN (${placeholders})`).all(...list)) {
+        try { out.set(row.id, JSON.parse(row.content)); } catch { out.set(row.id, null); }
+    }
+    return out;
+}
+
 function insertFileVersion(fileId, version, title, content, source, note) {
     requireDb().prepare(`INSERT OR REPLACE INTO file_versions
         (file_id, version, title, content, source, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
@@ -834,6 +846,7 @@ module.exports = {
     // files (multi-editor workspace)
     listFiles,
     getFile,
+    getFilesContent,
     createFile,
     saveFile,
     duplicateFile,

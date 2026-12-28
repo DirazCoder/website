@@ -6,18 +6,29 @@
 // All titles and snippets are untrusted text: rendered with textContent only.
 
 (function LibraryInit() {
-    const TABS = ['recents', 'artifacts', 'chats'];
+    const TABS = ['files', 'recents', 'artifacts', 'chats'];
+    const FILE_TYPES = [
+        ['doc', 'Document', 'Write with headings, tables and comments'],
+        ['sheet', 'Spreadsheet', 'Formulas, tabs and formatting'],
+        ['slides', 'Slides', 'A deck with themes and notes'],
+        ['board', 'Whiteboard', 'Sketch ideas and flows'],
+        ['design', 'Design', 'Lay out a page visually']
+    ];
+    const TYPE_LABELS = { doc: 'Document', sheet: 'Spreadsheet', slides: 'Slides', board: 'Whiteboard', design: 'Design' };
     let backdrop = null;
     let contentEl = null;
+    let undoToast = null;
     let state = {
-        tab: 'recents',
+        tab: 'files',
         query: '',
         type: 'all',
+        view: 'grid',
         archive: 'active',       // active | archived | all
         loading: false,
         error: null,
         chats: [],
-        artifacts: []
+        artifacts: [],
+        files: []
     };
 
     function readLocalChats() {
@@ -98,10 +109,11 @@
         });
     }
 
-    function recentsItems(chats, artifacts, limit = 20) {
+    function recentsItems(chats, artifacts, files = [], limit = 24) {
         return [
             ...chats.filter(chat => !chat.archived).map(chat => ({ kind: 'chat', item: chat, at: chat.updatedAt })),
-            ...artifacts.map(artifact => ({ kind: 'artifact', item: artifact, at: artifact.updatedAt }))
+            ...artifacts.map(artifact => ({ kind: 'artifact', item: artifact, at: artifact.updatedAt })),
+            ...files.map(file => ({ kind: 'file', item: file, at: file.updatedAt }))
         ].sort((a, b) => b.at - a.at).slice(0, limit);
     }
 
@@ -116,19 +128,60 @@
         state.error = null;
         render();
         try {
-            const [chats, artifactsResponse] = await Promise.all([
+            const [chats, artifactsResponse, filesResponse] = await Promise.all([
                 Promise.resolve(readLocalChats()),
-                fetch('/api/store/artifacts').then(r => r.json())
+                fetch('/api/store/artifacts').then(r => r.json()),
+                fetch('/api/files').then(r => r.json())
             ]);
             state.chats = normalizeChats(chats);
             state.artifacts = normalizeArtifacts(artifactsResponse.artifacts || []);
+            state.files = normalizeFiles(filesResponse.files || []);
         } catch (error) {
             state.error = `Could not load the library: ${error.message}`;
             state.chats = normalizeChats(readLocalChats());
             state.artifacts = [];
+            state.files = state.files || [];
         }
         state.loading = false;
         render();
+    }
+
+    // Refresh only the files (workspace calls this after AI edits).
+    async function refreshFiles() {
+        try {
+            const response = await fetch('/api/files');
+            const data = await response.json();
+            if (Array.isArray(data.files)) {
+                state.files = normalizeFiles(data.files);
+                if (isOpen() && (state.tab === 'files' || state.tab === 'recents')) render();
+            }
+        } catch { /* keep the old list */ }
+    }
+
+    function normalizeFiles(raw) {
+        const validTypes = FILE_TYPES.map(([type]) => type);
+        return (Array.isArray(raw) ? raw : [])
+            .filter(file => file && typeof file.id === 'string' && file.id
+                && validTypes.includes(file.type) && !file.deleted_at)
+            .map(file => ({
+                id: file.id,
+                type: String(file.type || 'doc'),
+                title: String(file.title || 'Untitled').slice(0, 200),
+                version: Number(file.version) || 1,
+                updatedAt: Number(file.updated_at) || 0,
+                preview: String(file.preview || '').slice(0, 200)
+            }))
+            .sort((a, b) => b.updatedAt - a.updatedAt);
+    }
+
+    function filterFiles(files, { query, type }) {
+        const q = String(query || '').trim().toLocaleLowerCase();
+        return files.filter(file => {
+            if (type !== 'all' && file.type !== type) return false;
+            if (q && !file.title.toLocaleLowerCase().includes(q)
+                && !file.preview.toLocaleLowerCase().includes(q)) return false;
+            return true;
+        });
     }
 
     // ── Rendering (text nodes only) ─────────────────────────────────────────────
@@ -146,6 +199,10 @@
         }
         if (state.tab === 'chats') {
             renderChats();
+            return;
+        }
+        if (state.tab === 'files') {
+            renderFiles();
             return;
         }
         renderRecents();
@@ -202,7 +259,11 @@
     }
 
     function renderRecents() {
-        const items = recentsItems(filterChats(state.chats, { query: state.query, archive: state.archive }), filterArtifacts(state.artifacts, { query: state.query, type: state.type }));
+        const items = recentsItems(
+            filterChats(state.chats, { query: state.query, archive: state.archive }),
+            filterArtifacts(state.artifacts, { query: state.query, type: state.type }),
+            filterFiles(state.files, { query: state.query, type: state.type })
+        );
         if (state.error) contentEl.appendChild(statusNode(state.error));
         if (!items.length) {
             contentEl.appendChild(state.query ? statusNode('Nothing matches this search.') : emptyState());
@@ -210,8 +271,229 @@
         }
         for (const entry of items) {
             if (entry.kind === 'chat') contentEl.appendChild(chatRow(entry.item, false));
+            else if (entry.kind === 'file') contentEl.appendChild(fileRow(entry.item, false));
             else contentEl.appendChild(artifactRow(entry.item, false));
         }
+    }
+
+    // ── Files tab: tiles + recent files grid ─────────────────────────────────
+
+    function renderFiles() {
+        if (state.error) contentEl.appendChild(statusNode(state.error));
+        contentEl.appendChild(makeSomethingNew());
+
+        const files = filterFiles(state.files, { query: state.query, type: state.type });
+        const heading = document.createElement('div');
+        heading.className = 'library-section';
+        heading.textContent = 'Your files';
+        contentEl.appendChild(heading);
+        if (!files.length) {
+            const empty = document.createElement('div');
+            empty.className = 'library-status';
+            empty.textContent = state.query || state.type !== 'all'
+                ? 'No files match this search or filter.'
+                : 'Nothing here yet. Make something new above, or ask in the chat.';
+            contentEl.appendChild(empty);
+            return;
+        }
+        const grid = document.createElement('div');
+        grid.className = state.view === 'grid' ? 'library-file-grid' : 'library-file-list';
+        for (const file of files) grid.appendChild(fileRow(file, true));
+        contentEl.appendChild(grid);
+    }
+
+    function makeSomethingNew() {
+        const wrap = document.createElement('div');
+        wrap.className = 'library-make-new';
+        const title = document.createElement('div');
+        title.className = 'library-section';
+        title.textContent = 'Make something new';
+        wrap.appendChild(title);
+        const grid = document.createElement('div');
+        grid.className = 'library-tiles';
+        for (const [type, label, hint] of FILE_TYPES) {
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.className = 'library-tile';
+            const icon = document.createElement('span');
+            icon.className = 'library-tile-icon library-tile-icon-' + type;
+            icon.appendChild(typeGlyph(type));
+            const labelEl = document.createElement('span');
+            labelEl.className = 'library-tile-label';
+            labelEl.textContent = label;
+            const hintEl = document.createElement('small');
+            hintEl.textContent = hint;
+            tile.append(icon, labelEl, hintEl);
+            tile.addEventListener('click', () => createFile(type));
+            grid.appendChild(tile);
+        }
+        wrap.appendChild(grid);
+        return wrap;
+    }
+
+    function typeGlyph(type, size = 18) {
+        const paths = {
+            doc: 'M7 3h7l3 3v15H7zM14 3v3h3',
+            sheet: 'M4 4h16v16H4zM4 10h16M10 4v16M16 4v16',
+            slides: 'M3 5h18v11H3zM8 20h8M12 16v4',
+            board: 'M4 5h16v11H4zM8 20l8-4M8 16l8 4',
+            design: 'M3 21h18M6 21V8l6-5 6 5v13zM10 21v-6h4v6'
+        };
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('width', String(size));
+        svg.setAttribute('height', String(size));
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.8');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', paths[type] || paths.doc);
+        svg.appendChild(path);
+        return svg;
+    }
+
+    async function createFile(type) {
+        const label = TYPE_LABELS[type] || 'File';
+        try {
+            const response = await fetch('/api/files', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type, title: `Untitled ${label.toLowerCase()}` })
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+            close();
+            await window.Workspace?.openFile?.(data.file.id);
+        } catch (error) {
+            getComms()?.showToast?.(`Could not create the ${label.toLowerCase()}: ${error.message}`, 'error');
+        }
+    }
+
+    function fileRow(file, withActions) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = state.view === 'grid' ? 'library-file-card' : 'library-item library-file-row';
+        const preview = document.createElement('div');
+        preview.className = 'library-file-preview library-file-preview-' + file.type;
+        const glyph = typeGlyph(file.type, 15);
+        glyph.classList.add('library-file-preview-icon');
+        preview.appendChild(glyph);
+        if (file.preview) {
+            const text = document.createElement('span');
+            text.className = 'library-file-preview-text';
+            text.textContent = file.preview;
+            preview.appendChild(text);
+        }
+        const main = document.createElement('div');
+        main.className = 'library-item-main';
+        const title = document.createElement('div');
+        title.className = 'library-item-title';
+        title.textContent = file.title;
+        const sub = document.createElement('div');
+        sub.className = 'library-item-sub';
+        sub.textContent = `${TYPE_LABELS[file.type] || file.type} · v${file.version}`;
+        main.append(title, sub);
+        const meta = document.createElement('div');
+        meta.className = 'library-item-meta';
+        const date = document.createElement('span');
+        date.textContent = formatDate(file.updatedAt);
+        meta.append(date);
+        if (withActions) {
+            for (const [label, tone, onClick] of [
+                ['Rename', null, () => renameFile(file)],
+                ['Duplicate', null, () => duplicateFile(file)],
+                ['Delete', 'danger', () => deleteFile(file)]
+            ]) {
+                const action = document.createElement('button');
+                action.type = 'button';
+                action.className = 'library-item-action' + (tone ? ' library-danger' : '');
+                action.textContent = label;
+                action.addEventListener('click', event => { event.stopPropagation(); onClick(); });
+                meta.appendChild(action);
+            }
+        }
+        if (state.view === 'grid') {
+            card.append(preview, main, meta);
+        } else {
+            preview.classList.add('compact');
+            card.append(preview, main, meta);
+        }
+        card.addEventListener('click', () => openFile(file.id));
+        return card;
+    }
+
+    async function openFile(id) {
+        close();
+        await window.Workspace?.openFile?.(id);
+    }
+
+    function renameFile(file) {
+        const input = window.prompt?.('Rename file', file.title);
+        if (input === null) return;
+        const title = input.trim().slice(0, 200);
+        if (!title || title === file.title) return;
+        fetch(`/api/files/${encodeURIComponent(file.id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title })
+        }).then(r => r.json()).then(data => {
+            if (data.error) throw new Error(data.error);
+            refreshFiles();
+        }).catch(error => getComms()?.showToast?.(error.message, 'error'));
+    }
+
+    function duplicateFile(file) {
+        fetch(`/api/files/${encodeURIComponent(file.id)}/duplicate`, { method: 'POST' })
+            .then(r => r.json()).then(data => {
+                if (data.error) throw new Error(data.error);
+                refreshFiles();
+                getComms()?.showToast?.(`Copied "${file.title}".`);
+            }).catch(error => getComms()?.showToast?.(error.message, 'error'));
+    }
+
+    function deleteFile(file) {
+        fetch(`/api/files/${encodeURIComponent(file.id)}`, { method: 'DELETE' })
+            .then(r => r.json()).then(data => {
+                if (data.error) throw new Error(data.error);
+                state.files = state.files.filter(item => item.id !== file.id);
+                render();
+                showUndo(`Deleted "${file.title}"`, () => {
+                    fetch(`/api/files/${encodeURIComponent(file.id)}/restore`, { method: 'POST' })
+                        .then(r => r.json()).then(() => refreshFiles())
+                        .catch(error => getComms()?.showToast?.(`Could not undo: ${error.message}`, 'error'));
+                });
+            }).catch(error => getComms()?.showToast?.(error.message, 'error'));
+    }
+
+    // Delete undo toast with an Undo button (8 second window).
+    function showUndo(text, onUndo) {
+        undoToast?.remove();
+        undoToast = document.createElement('div');
+        undoToast.className = 'library-undo';
+        const label = document.createElement('span');
+        label.textContent = text;
+        const undo = document.createElement('button');
+        undo.type = 'button';
+        undo.textContent = 'Undo';
+        undo.addEventListener('click', () => {
+            hideUndo();
+            onUndo();
+        });
+        undoToast.append(label, undo);
+        document.body.appendChild(undoToast);
+        setTimeout(() => { if (undoToast) undoToast.classList.add('show'); }, 10);
+        setTimeout(hideUndo, 8000);
+    }
+
+    function hideUndo() {
+        if (!undoToast) return;
+        const node = undoToast;
+        undoToast = null;
+        node.classList.remove('show');
+        setTimeout(() => node.remove(), 300);
     }
 
     function renderChats() {
@@ -450,12 +732,24 @@
         });
         const typeFilter = document.createElement('select');
         typeFilter.setAttribute('aria-label', 'Filter by type');
-        for (const [value, label] of [['all', 'All types'], ['html', 'HTML pages'], ['code', 'Code'], ['markdown', 'Markdown'], ['text', 'Text'], ['image', 'Images']]) {
-            const option = document.createElement('option');
-            option.value = value;
-            option.textContent = label;
-            typeFilter.appendChild(option);
-        }
+        const typeOptions = () => {
+            if (state.tab === 'files') {
+                return [['all', 'All types'], ['doc', 'Documents'], ['sheet', 'Spreadsheets'],
+                    ['slides', 'Slides'], ['board', 'Whiteboards'], ['design', 'Designs']];
+            }
+            return [['all', 'All types'], ['html', 'HTML pages'], ['code', 'Code'], ['markdown', 'Markdown'], ['text', 'Text'], ['image', 'Images']];
+        };
+        const fillTypeFilter = () => {
+            typeFilter.replaceChildren();
+            for (const [value, label] of typeOptions()) {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = label;
+                typeFilter.appendChild(option);
+            }
+            typeFilter.value = state.type = 'all';
+        };
+        fillTypeFilter();
         typeFilter.addEventListener('change', () => {
             state.type = typeFilter.value;
             render();
@@ -472,6 +766,20 @@
             state.archive = archiveFilter.value;
             render();
         });
+        const viewToggle = document.createElement('button');
+        viewToggle.type = 'button';
+        viewToggle.className = 'library-view-toggle';
+        viewToggle.setAttribute('aria-label', 'Switch between grid and list view');
+        const syncViewToggle = () => {
+            viewToggle.textContent = state.view === 'grid' ? 'List view' : 'Grid view';
+        };
+        syncViewToggle();
+        viewToggle.addEventListener('click', () => {
+            state.view = state.view === 'grid' ? 'list' : 'grid';
+            try { localStorage.setItem('library-view', state.view); } catch { /* preference is cosmetic */ }
+            syncViewToggle();
+            render();
+        });
         const menu = document.createElement('details');
         menu.className = 'library-new';
         const summary = document.createElement('summary');
@@ -484,9 +792,11 @@
             item.addEventListener('click', () => { menu.open = false; onClick(); });
             items.appendChild(item);
         };
-        choose('Document', () => { close(); window.Documents?.open(); });
-        choose('Slides', () => startPrompt('Make me a slide deck about '));
-        choose('Spreadsheet', () => startPrompt('Make me a spreadsheet for '));
+        choose('Document', () => createFile('doc'));
+        choose('Spreadsheet', () => createFile('sheet'));
+        choose('Slides', () => createFile('slides'));
+        choose('Whiteboard', () => createFile('board'));
+        choose('Design', () => createFile('design'));
         choose('App', () => startPrompt('Build me a small web app that '));
         choose('Chat', newChat);
         menu.append(summary, items);
@@ -499,11 +809,14 @@
             const button = document.createElement('button');
             button.type = 'button';
             button.dataset.tab = tab;
-            button.textContent = tab === 'recents' ? 'Recents' : tab === 'artifacts' ? 'Artifacts' : 'Chats';
+            button.textContent = tab === 'recents' ? 'Recents' : tab === 'artifacts' ? 'Artifacts'
+                : tab === 'chats' ? 'Chats' : 'Files';
             button.addEventListener('click', () => {
                 state.tab = tab;
-                typeFilter.hidden = tab === 'artifacts' ? false : tab !== 'recents';
-                archiveFilter.hidden = tab === 'artifacts';
+                fillTypeFilter();
+                typeFilter.hidden = tab === 'chats';
+                archiveFilter.hidden = tab === 'artifacts' || tab === 'files';
+                viewToggle.hidden = tab !== 'files';
                 syncTabs();
                 render();
             });
@@ -513,7 +826,7 @@
         contentEl = document.createElement('div');
         contentEl.className = 'library-content';
 
-        toolbar.append(tabs, typeFilter, archiveFilter, menu);
+        toolbar.append(tabs, typeFilter, archiveFilter, viewToggle, menu);
         dialog.append(bar, toolbar, contentEl);
         backdrop.appendChild(dialog);
         document.body.appendChild(backdrop);
@@ -525,8 +838,24 @@
             }
         }
         syncTabs();
-        typeFilter.hidden = state.tab !== 'artifacts' && state.tab !== 'recents';
-        archiveFilter.hidden = state.tab === 'artifacts';
+        typeFilter.hidden = state.tab === 'chats';
+        archiveFilter.hidden = state.tab === 'artifacts' || state.tab === 'files';
+        viewToggle.hidden = state.tab !== 'files';
+    }
+
+    function open(tab) {
+        if (!backdrop) buildDialog();
+        state.tab = TABS.includes(tab) ? tab : 'files';
+        try { state.view = localStorage.getItem('library-view') === 'list' ? 'list' : 'grid'; } catch { state.view = 'grid'; }
+        if (!backdrop.hidden) {
+            refresh();
+            return;
+        }
+        backdrop.hidden = false;
+        // Re-read local chats so a chat saved after the last open shows up.
+        state.chats = normalizeChats(readLocalChats());
+        render();
+        refresh();
     }
 
     function open(tab) {
@@ -569,10 +898,13 @@
         close,
         isOpen,
         init,
+        refreshFiles,
         _normalizeChats: normalizeChats,
         _normalizeArtifacts: normalizeArtifacts,
+        _normalizeFiles: normalizeFiles,
         _filterChats: filterChats,
         _filterArtifacts: filterArtifacts,
+        _filterFiles: filterFiles,
         _recentsItems: recentsItems,
         _artifactKind: artifactKind,
         _setChatArchived: setChatArchived

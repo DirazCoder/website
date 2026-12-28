@@ -2929,11 +2929,17 @@ function handleStore(req, res, pathname) {
             const deleted = url.searchParams.get('deleted');
             if (type && !FilesCore.FILE_TYPES.includes(type)) return json(400, { error: 'Unknown file type' });
             try {
-                return json(200, { files: store.listFiles({
+                const files = store.listFiles({
                     type: type || null,
                     query: query || null,
                     deleted: ['active', 'deleted', 'all'].includes(deleted) ? deleted : 'active'
-                }) });
+                });
+                // Cheap text previews for the library grid (first 100 rows).
+                const contents = files.length ? store.getFilesContent(files.slice(0, 100).map(f => f.id)) : new Map();
+                const filesOut = files.map((file, i) => i < 100
+                    ? { ...file, preview: FilesCore.previewFile(file.type, contents.get(file.id)) || '' }
+                    : file);
+                return json(200, { files: filesOut });
             } catch (e) { return json(500, { error: e.message }); }
         }
         if (req.method === 'POST') {
@@ -3035,93 +3041,6 @@ function handleStore(req, res, pathname) {
         if (req.method === 'DELETE' && !parts[1]) {
             // Soft delete so the library can offer Undo.
             return json(store.softDeleteFile(id) ? 200 : 404, { success: true, id });
-        }
-        return json(405, { error: 'Method not allowed' });
-    }
-
-    if (pathname === '/api/documents') {
-        if (req.method === 'GET') {
-            return json(200, { documents: store.listDocuments() });
-        }
-        if (req.method === 'POST') {
-            return readBody().then(payload => {
-                const title = String(payload?.title || '').trim().slice(0, 200);
-                if (!title) throw new Error('Document title must be non-empty');
-                const id = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-                store.upsertDocument({ id, title, content: String(payload?.content || '').slice(0, 512 * 1024) });
-                json(200, { success: true, document: store.getDocument(id) });
-            }).catch(error => json(400, { error: error.message }));
-        }
-        if (req.method === 'PUT') {
-            return readBody().then(payload => {
-                const existing = store.getDocument(String(payload?.id || ''));
-                if (!existing) throw new Error('Document not found');
-                const title = payload?.title !== undefined ? String(payload.title).trim().slice(0, 200) : existing.title;
-                if (!title) throw new Error('Document title must be non-empty');
-                const content = payload?.content !== undefined
-                    ? String(payload.content).slice(0, 512 * 1024) : existing.content;
-                store.upsertDocument({ ...existing, title, content });
-                json(200, { success: true });
-            }).catch(error => json(400, { error: error.message }));
-        }
-        return json(405, { error: 'Method not allowed' });
-    }
-
-    if (pathname.startsWith('/api/documents/')) {
-        const parts = pathname.slice('/api/documents/'.length).split('/').map(decodeURIComponent);
-        const id = parts[0];
-        const doc = store.getDocument(id);
-        if (req.method === 'GET') {
-            if (!doc) return json(404, { error: 'Document not found' });
-            if (parts[1] === 'export') {
-                const format = String(new URL(req.url, 'http://localhost').searchParams.get('format') || 'md');
-                const safeName = (doc.title || 'document').replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 60) || 'document';
-                if (format === 'docx') {
-                    const buffer = DocumentsCore.buildDocx(doc.content);
-                    res.writeHead(200, {
-                        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                        'Content-Disposition': `attachment; filename="${encodeURIComponent(safeName)}.docx"`,
-                        'Content-Length': buffer.length
-                    });
-                    res.end(buffer);
-                    return;
-                }
-                res.writeHead(200, {
-                    'Content-Type': 'text/markdown; charset=utf-8',
-                    'Content-Disposition': `attachment; filename="${encodeURIComponent(safeName)}.md"`
-                });
-                res.end(doc.content);
-                return;
-            }
-            return json(200, { document: doc });
-        }
-        if (!doc) return json(404, { error: 'Document not found' });
-        if (req.method === 'DELETE' && !parts[1]) {
-            return json(store.deleteDocument(id) ? 200 : 404, { success: true });
-        }
-        if (req.method === 'PUT' && parts[1] === 'comments' && parts[2]) {
-            return readBody().then(payload => {
-                const comment = doc.comments.find(item => item.id === parts[2]);
-                if (!comment) throw new Error('Comment not found');
-                comment.resolved = payload?.resolved === true;
-                store.upsertDocument(doc);
-                json(200, { success: true });
-            }).catch(error => json(400, { error: error.message }));
-        }
-        if (req.method === 'DELETE' && parts[1] === 'comments' && parts[2]) {
-            const remaining = doc.comments.filter(item => item.id !== parts[2]);
-            store.upsertDocument({ ...doc, comments: remaining });
-            return json(200, { success: true });
-        }
-        if (req.method === 'POST' && parts[1] === 'comments') {
-            return readBody().then(payload => {
-                const text = String(payload?.text || '').trim().slice(0, 4000);
-                if (!text) throw new Error('Comment text must be non-empty');
-                const author = String(payload?.author || 'You').slice(0, 60);
-                const comment = { text, author, resolved: false, created_at: Date.now() };
-                store.upsertDocument({ ...doc, comments: [...doc.comments, comment] });
-                json(200, { success: true, comments: store.getDocument(id).comments });
-            }).catch(error => json(400, { error: error.message }));
         }
         return json(405, { error: 'Method not allowed' });
     }
@@ -4965,7 +4884,6 @@ const server = http.createServer((req, res) => {
         || pathname === '/api/store/artifacts'
         || pathname === '/api/store/projects' || pathname.startsWith('/api/store/projects/')
         || pathname === '/api/pages' || pathname.startsWith('/api/pages/')
-        || pathname === '/api/documents' || pathname.startsWith('/api/documents/')
         || pathname === '/api/files' || pathname.startsWith('/api/files/')
         || pathname === '/api/store/settings' || pathname === '/api/store/search') {
         handleStore(req, res, pathname);
