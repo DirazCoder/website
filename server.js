@@ -4440,6 +4440,12 @@ function handleMCPAction(req, res, pathname) {
         return true;
     }
     const action = match[2] === 'connect' ? connectMCPServer : disconnectMCPServer;
+    // Remember the person's choice so it survives a restart.
+    const chosen = mcpServers.get(serverId);
+    if (chosen) {
+        chosen.autoConnect = match[2] === 'connect';
+        saveMCPToFile();
+    }
     action(serverId).then(() => {
         const config = mcpServers.get(serverId);
         if (!config) {
@@ -5020,6 +5026,10 @@ if (require.main === module) server.listen(PORT, () => {
     store.initialize(APP_DATA_DIR);
     loadMemoriesFromFile();
     loadMCPFromFile();
+    for (const config of mcpServers.values()) {
+        if (config.autoConnect !== true) continue;
+        connectMCPServer(config.id).catch(error => console.error(`[MCP] Could not reconnect ${config.name}: ${error.message}`));
+    }
     console.log(`
     ╔══════════════════════════════════════════╗
     ║     AETHER // VOID Neural Interface      ║
