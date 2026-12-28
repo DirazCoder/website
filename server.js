@@ -25,7 +25,6 @@ const sandbox = require('./sandbox');   // agent shell commands run in a WASM Li
 const { extractMemoryFromMessage: extractMemoryPure } = require('./memory-core');
 const { runSubAgent, buildSubAgentSystemPrompt, subAgentToolList, SUBAGENT_LIMITS } = require('./subagent-core');
 const store = require('./store-core');
-const PluginsCore = require('./plugins-core');
 const ImagesCore = require('./images-core');
 const WeatherCore = require('./weather-core');
 const SportsCore = require('./sports-core');
@@ -745,9 +744,6 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
             }
             case 'load_skill': {
                 const name = String(args.name || '').replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 80);
-                if (PluginsCore.skillBlocked(name, pluginBlocklist())) {
-                    return { error: `Skill "${name}" is disabled (its plugin is off).` };
-                }
                 const registry = scanSkills();
                 if (!registry.has(name)) return { error: `Skill not found: ${args.name}. Available: ${[...registry.keys()].join(', ')}. Recipes and other cards need no skill: call make_card directly.` };
                 const skillPath = registry.get(name);
@@ -758,9 +754,6 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
             default: {
                 if (mcpToolIndex.has(name)) {
                     const entry = mcpToolIndex.get(name);
-                    if (PluginsCore.serverBlocked(entry.serverId, pluginBlocklist())) {
-                        return { error: `Tool ${name} is disabled (its plugin is off).` };
-                    }
                     return await callMCPTool(name, args, workspaceId);
                 }
                 return { error:`Unknown tool: ${name}` };
@@ -838,28 +831,15 @@ const FILE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'delete_fi
 const ONLINE_TOOLS = new Set(['web_search', 'web_fetch', 'screenshot_page', 'image_search', 'weather', 'places', 'sports_scores', 'sports_standings']);
 const needsInternet = name => ONLINE_TOOLS.has(name) || String(name).startsWith('mcp_');
 
-// Plugins (bundles of skills + MCP connectors) live in the saved data layer.
-// A disabled plugin removes its skills and its servers' tools from the AI.
-function getPlugins() {
-    try { return PluginsCore.normalizePlugins(store.getSetting('aether-plugins')); }
-    catch { return []; }
-}
-
 function safeHttpUrlFor(value) {
     const url = String(value ?? '').trim();
     return /^https:\/\/[^\s"'<>]+$/.test(url) ? url : null;
 }
 
-function pluginBlocklist() {
-    return PluginsCore.disabledBlocklist(getPlugins());
-}
-
 function getAvailableAgentTools() {
-    const blocklist = pluginBlocklist();
     const connectedTools = [];
     for (const [serverId, connection] of mcpConnections) {
         if (connection.status !== 'connected') continue;
-        if (PluginsCore.serverBlocked(serverId, blocklist)) continue;   // plugin off
         for (const tool of connection.tools) connectedTools.push(tool);
     }
     return [...AGENT_TOOLS, ...connectedTools];
@@ -2343,7 +2323,7 @@ async function handleChatProxy(req, res) {
                 return '\n\n[USER DESIGN SYSTEM — apply to pages and UI you build (HTML artifacts), never to this chat interface]\n'
                     + `Name: ${String(system.name || 'Untitled').slice(0, 80)}\n`
                     + `Colors: primary ${system.primary}, secondary ${system.secondary}, background ${system.background}, surface ${system.surface}, text ${system.text}\n`
-                    + `Font: ${system.font}\nSpacing: ${system.spacing}px, corner radius: ${system.radius}px\n`
+                    + `Body font: ${system.font}\nHeading font: ${system.headingFont || system.font}\nBase text size: ${system.baseSize || 15}px\nSpacing: ${system.spacing}px, corner radius: ${system.radius}px\n`
                     + (system.notes ? `Notes: ${String(system.notes).slice(0, 2000)}\n` : '');
             })();
             const projectPrompt = (() => {
@@ -4918,56 +4898,6 @@ const server = http.createServer((req, res) => {
                 res.end(JSON.stringify(result));
             });
         });
-        return;
-    }
-
-    if (pathname === '/api/plugins') {
-        if (req.method === 'GET') {
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ plugins: getPlugins() }));
-            return;
-        }
-        if (req.method === 'PUT') {
-            let body = '';
-            req.on('data', chunk => {
-                body += chunk;
-                if (body.length > 256 * 1024) { req.destroy(); res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Payload too large' })); }
-            });
-            req.on('end', () => {
-                try {
-                    const parsed = JSON.parse(body || '{}');
-                    if (!Array.isArray(parsed.plugins)) throw new Error('Body must be {plugins:[...]}');
-                    const plugins = PluginsCore.normalizePlugins(parsed);
-                    store.setSetting('aether-plugins', { plugins });
-                    res.writeHead(200, { 'Content-Type': 'application/json' });
-                    res.end(JSON.stringify({ success: true, plugins }));
-                } catch (error) {
-                    res.writeHead(400, { 'Content-Type': 'application/json' });
-                    res.end(JSON.stringify({ error: error.message }));
-                }
-            });
-            return;
-        }
-        res.writeHead(405, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Method not allowed' }));
-        return;
-    }
-
-    if (pathname === '/api/plugins/catalog' && req.method === 'GET') {
-        // Browse surface: available skills and configured MCP connectors.
-        const skills = [];
-        for (const [name, skillPath] of scanSkills()) {
-            let description = '';
-            try {
-                const content = fs.readFileSync(skillPath, 'utf8');
-                const frontmatter = content.match(/^---\s*\r?\n([\s\S]*?)\r?\n---/);
-                description = (frontmatter?.[1].match(/^description:\s*(.+)$/m)?.[1] || '').slice(0, 200);
-            } catch { /* unreadable skill file */ }
-            skills.push({ name, description });
-        }
-        const servers = [...mcpServers.values()].map(getPublicMCPServer);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ skills, servers }));
         return;
     }
 

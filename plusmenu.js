@@ -87,7 +87,7 @@
         for (const item of entries.values()) menuEl.appendChild(menuItem(item));
     }
 
-    function openMenu() {
+    function openMenu(fromKeyboard = false) {
         if (!menuEl) menuEl = buildMenu();
         renderMenu();
         const button = document.getElementById('plus-menu-btn');
@@ -98,7 +98,7 @@
         const left = Math.min(rect.left, window.innerWidth - menuRect.width - 8);
         menuEl.style.left = `${Math.max(8, left)}px`;
         menuEl.style.top = `${Math.max(8, rect.top - menuRect.height - 8)}px`;
-        menuEl.querySelector('button')?.focus();
+        if (fromKeyboard) menuEl.querySelector('button')?.focus();
     }
 
     function closeMenu() {
@@ -123,10 +123,6 @@
         input?.click();
     }
 
-    function toggleWebSearch() {
-        document.getElementById('web-search-toggle')?.click();
-    }
-
     function openArtifacts() {
         getComms()?.toggleArtifactPanel?.();
     }
@@ -142,7 +138,7 @@
         installed = true;
 
         const button = document.getElementById('plus-menu-btn');
-        button?.addEventListener('click', () => (menuIsOpen() ? closeMenu() : openMenu()));
+        button?.addEventListener('click', event => (menuIsOpen() ? closeMenu() : openMenu(event.detail === 0)));
         document.addEventListener('click', event => {
             if (!menuIsOpen()) return;
             if (event.target instanceof Node && menuEl?.contains(event.target)) return;
@@ -162,9 +158,7 @@
         register({ id: 'upload', label: 'Upload files', shortcut: 'Ctrl+U', onSelect: triggerUpload });
         register({ id: 'artifacts', label: 'Your artifacts', onSelect: openArtifacts });
         register({ id: 'add-to-project', label: 'Add to project', onSelect: addToProject });
-        register({ id: 'web-search', label: 'Web search on/off', onSelect: toggleWebSearch });
-        // Take a screenshot, Design system and Plugins register when their
-        // features are built (items 11, 12, 13).
+        // Take a screenshot and Design system register from their own files.
     }
 
     window.PlusMenu = {

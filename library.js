@@ -489,7 +489,6 @@
         choose('Spreadsheet', () => startPrompt('Make me a spreadsheet for '));
         choose('App', () => startPrompt('Build me a small web app that '));
         choose('Chat', newChat);
-        choose('Plugins', () => { close(); window.Plugins?.open(); });
         menu.append(summary, items);
         backdrop.addEventListener('click', event => { if (!menu.contains(event.target)) menu.open = false; });
         actions.append(search, closeBtn);

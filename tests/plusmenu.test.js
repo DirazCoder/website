@@ -59,7 +59,7 @@ test('base entries register once; later features add or replace entries', () => 
     const { ctx, win } = makeContext();
     const PlusMenu = loadMenu(ctx);
     const ids = [...win.PlusMenu._entries.keys()];
-    assert.deepEqual(ids.sort(), ['add-to-project', 'artifacts', 'upload', 'web-search'],
+    assert.deepEqual(ids.sort(), ['add-to-project', 'artifacts', 'upload'],
         'only working actions are registered');
     assert.equal(PlusMenu.register({ id: 'screenshot', label: 'Take a screenshot', onSelect: () => {} }), true);
     assert.equal(PlusMenu.register({ id: 'screenshot', label: 'Take a screenshot', onSelect: () => {} }), false, 're-register replaces');
