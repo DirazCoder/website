@@ -20,7 +20,7 @@ Skipped/blocked items record the reason here.
 | 13 | Plugins | done | `plugins-core.js` (pure policy) + `plugins.js`/`plugins.css` + "+" menu entry "Plugins". A plugin bundles skill names and MCP connector server ids; browse (catalog = installed skills + configured servers via GET /api/plugins/catalog), add, edit, remove, on/off toggle, and an Access panel listing exactly what it can reach (skill descriptions, connector tool counts). Enforcement: getAvailableAgentTools drops tools from servers in OFF plugins; executeTool refuses load_skill for blocked skills and MCP calls to blocked servers with a clear error; MCP server processes keep running in the VM (only their tools are hidden). Storage: settings key `aether-plugins`; PUT /api/plugins normalizes (dedupe, sanitize, clamps). Browser-verified: catalog lists docx/inline-widget/pdf/pptx/xlsx, create "Office suite" with 2 skills, access panel, toggle off persisted to the server, delete. Tool removal on a live AI turn is unit-covered (blocklist/filter) but was not exercised with a real model call. Tests: `tests/plugins.test.js` (4). |
 | 14 | Memory tools | done | Agent tools memory_save / memory_search / memory_update / memory_delete writing the same store the Settings memory panel reads (same session id), so a fact saved in one chat is found in a new chat. Works with both switches off (local). Tests: tests/agent-tools.test.js (live server module required directly). |
 | 15 | Past chat search | done | search_past_chats agent tool: FTS5 across all saved chats, returns title + ISO date + snippet; verified against a seeded chat. Local-only, works offline. |
-| 16 | Image search | | |
+| 16 | Image search | done | `images-core.js` + `image_search` agent tool: Openverse first (mature=false, up to 8 results), Wikimedia Commons as fallback (filetype:bitmap search, thumbwidth 640). Returns title, image URL, source page, creator, license and ready-to-use markdown (`![title](url)` + source link) so pictures show in chat through the existing XSS-safe markdown image renderer (only https URLs survive sanitising; titles stripped of markdown/HTML-breaking chars). In ONLINE_TOOLS, so it is refused when the user turns internet off. Unit tests: `tests/images.test.js` (6 — mapping, sanitising, fallback, empty queries); live-verified against the real Openverse API from this sandbox and against the chat renderer. |
 | 17 | Weather, places, maps, itinerary | | |
 | 18 | Sports scores and standings | | |
 | 19 | Rich cards | | |
@@ -46,7 +46,7 @@ Skipped/blocked items record the reason here.
 | 11 | Screenshot (getDisplayMedia) | BUILT (removed from skipped list) |
 | 12 | Design systems | BUILT (removed from skipped list) |
 | 13 | Plugins | BUILT (removed from skipped list) |
-| 16 | Image search | Not reached. |
+| 16 | Image search | BUILT (removed from skipped list) |
 | 17 | Weather/maps/itinerary | Not reached. |
 | 18 | Sports scores | Not reached; no free no-key source verified yet, so nothing was invented. |
 | 19 | Cards | Not reached. |
