@@ -6274,11 +6274,17 @@ const VizBlocks = (() => {
                 const sendAnswer = value => {
                     const answer = String(value || '').trim();
                     if (!answer) return;
+                    if (this.isTyping) {
+                        this.showToast('Wait for the reply to finish, then answer.', 'info');
+                        return;
+                    }
+                    if (this.conversationEnded) return;
                     if (id) this._answeredAskCards.add(id);
-                    disableCard();
-                    const input = document.getElementById('chat-input');
-                    if (input) input.value = `Answer: ${answer}`;
-                    this.send();
+                    const done = document.createElement('div');
+                    done.textContent = `✓ ${answer}`;
+                    done.style.cssText = 'font-size:12px;color:rgba(255,255,255,.65)';
+                    card.replaceChildren(question, done);
+                    this.send({ question: question.textContent, askAnswer: answer });
                 };
 
                 for (const option of Array.isArray(data.options) ? data.options.slice(0, 4) : []) {
@@ -7174,7 +7180,7 @@ const VizBlocks = (() => {
                         }
                         if (msg._partial) displayText += '\n\n_⏹️ Response was cut off before it finished._';
                         const files = msg.role === 'user' ? this._extractFilesFromMsg(msg) : null;
-                        const msgDiv = this.addMessage(msg.role, displayText, msg.role === 'assistant', msg.id, files?.length ? files : null);
+                        const msgDiv = msg._hidden ? this._renderHiddenTurn(msg) : this.addMessage(msg.role, displayText, msg.role === 'assistant', msg.id, files?.length ? files : null);
                         if (msg.role === 'user' && msg._inlineComments?.length && msgDiv) this._renderSentInlineCommentChips(msgDiv, msg._inlineComments);
 
                         // Restore tool activity, explicitly presented files, and artifacts
@@ -7261,7 +7267,7 @@ const VizBlocks = (() => {
                             }
                             if (msg._partial) displayText += '\n\n_⏹️ Response was cut off before it finished._';
                             const files = msg.role === 'user' ? this._extractFilesFromMsg(msg) : null;
-                            const msgDiv = this.addMessage(msg.role, displayText, msg.role === 'assistant', msg.id, files?.length ? files : null);
+                            const msgDiv = msg._hidden ? this._renderHiddenTurn(msg) : this.addMessage(msg.role, displayText, msg.role === 'assistant', msg.id, files?.length ? files : null);
                             if (msg.role === 'user' && msg._inlineComments?.length && msgDiv) this._renderSentInlineCommentChips(msgDiv, msg._inlineComments);
 
                             // Restore tool activity and explicitly presented files for AI messages
@@ -9371,19 +9377,34 @@ const VizBlocks = (() => {
                 }
             },
 
-            async send() {
+            // Turns sent by closing a question card or comments get a one-line note, not a chat bubble.
+            _renderHiddenTurn(msg) {
+                const count = msg._inlineComments?.length || 0;
+                const note = document.createElement('div');
+                note.textContent = msg._askAnswer
+                    ? `✓ ${msg._askQuestion} → ${msg._askAnswer}`
+                    : `✓ ${count} comment${count === 1 ? '' : 's'} sent`;
+                note.style.cssText = 'margin:6px 0;text-align:right;font-size:11px;color:rgba(255,255,255,.45)';
+                document.getElementById('chat-history')?.appendChild(note);
+                return null;
+            },
+
+            async send(request) {
+                const ask = request?.askAnswer ? request : null;
                 if (this.conversationEnded) {
                     this.showToast('This conversation was ended. Start a new chat to continue.', 'error');
                     return;
                 }
                 const input = document.getElementById('chat-input');
-                const editedPastedText = this.pendingFiles.find(file =>
+                const editedPastedText = !ask && this.pendingFiles.find(file =>
                     file.id === this._editingPastedTextId && file.pastedText
                 );
                 if (this._editingPastedTextId && !editedPastedText) this._editingPastedTextId = null;
                 if (editedPastedText) editedPastedText.data = input.value;
-                let message = editedPastedText ? '' : input.value.trim();
-                const inlineComments = this.pendingInlineComments.slice(0, 20);
+                let message = ask ? `Answer to "${ask.question}": ${ask.askAnswer}`
+                    : editedPastedText ? '' : input.value.trim();
+                const inlineComments = ask ? [] : this.pendingInlineComments.slice(0, 20);
+                const hidden = Boolean(ask) || (!message && !this.pendingFiles.length && inlineComments.length > 0);
                 if (this.isTyping) return;
 
                 if (inlineComments.some(comment => this._inlineCommentIsOutdated(comment))) {
@@ -9400,8 +9421,10 @@ const VizBlocks = (() => {
                 // Enforce character limit
                 if (message.length > 8192) {
                     message = message.substring(0, 8192);
-                    input.value = message;
-                    document.getElementById('char-count').textContent = '8192/8192 (truncated)';
+                    if (!ask) {
+                        input.value = message;
+                        document.getElementById('char-count').textContent = '8192/8192 (truncated)';
+                    }
                 }
 
                 // Block empty sends unless there are pending files
@@ -9415,7 +9438,7 @@ const VizBlocks = (() => {
                 let fileDataForDisplay = [];
 
                 // Process pending files — also save to sessionFiles for this chat
-                if (this.pendingFiles.length > 0) {
+                if (!ask && this.pendingFiles.length > 0) {
                     const contentParts = [];
 
                     // Add text if present
@@ -9500,8 +9523,18 @@ const VizBlocks = (() => {
                 }
 
                 // Add user message — show only the typed text + chips (never the injected file content)
-                const userMessageDiv = this.addMessage('user', message, false, messageId, fileDataForDisplay);
-                this._renderSentInlineCommentChips(userMessageDiv, inlineComments);
+                const turn = {
+                    role: 'user', content: contentForAPI, contentString: message,
+                    _inlineComments: inlineComments, id: messageId,
+                    ...(hidden && { _hidden: true }),
+                    ...(ask && { _askQuestion: ask.question, _askAnswer: ask.askAnswer })
+                };
+                if (!hidden) {
+                    const userMessageDiv = this.addMessage('user', message, false, messageId, fileDataForDisplay);
+                    this._renderSentInlineCommentChips(userMessageDiv, inlineComments);
+                } else if (!ask) {
+                    this._renderHiddenTurn(turn);
+                }
 
                 // Count input tokens (message + file names only)
                 try { TokenCounter.addInputTokens(message + (fileDataForDisplay.map(f=>f.name).join(' '))); } catch(e) {}
@@ -9512,21 +9545,19 @@ const VizBlocks = (() => {
                 if (msgCountEl) msgCountEl.textContent = this._msgCount;
 
                 // Clear input and files
-                input.value = '';
-                input.style.height = '60px';
-                document.getElementById('char-count').textContent = '0/8192';
-                this.clearPendingFiles();
+                if (!ask) {
+                    input.value = '';
+                    input.style.height = '60px';
+                    document.getElementById('char-count').textContent = '0/8192';
+                    this.clearPendingFiles();
+                }
 
                 // Add to history
-                this.history.push({
-                    role: 'user',
-                    content: contentForAPI,
-                    contentString: message,
-                    _inlineComments: inlineComments,
-                    id: messageId
-                });
-                this.pendingInlineComments = [];
-                this._renderInlineCommentsTray();
+                this.history.push(turn);
+                if (!ask) {
+                    this.pendingInlineComments = [];
+                    this._renderInlineCommentsTray();
+                }
 
                 if (this.history.length > this.maxHistory) {
                     this.history = this.history.slice(-this.maxHistory);
@@ -10172,7 +10203,7 @@ const VizBlocks = (() => {
                     }
                     if (msg._partial) displayText += '\n\n_⏹️ Response was cut off before it finished._';
                     const files = msg.role === 'user' ? this._extractFilesFromMsg(msg) : null;
-                    const msgDiv = this.addMessage(msg.role, displayText, msg.role === 'assistant', msg.id, files?.length ? files : null);
+                    const msgDiv = msg._hidden ? this._renderHiddenTurn(msg) : this.addMessage(msg.role, displayText, msg.role === 'assistant', msg.id, files?.length ? files : null);
 
                     // Restore tool activity and explicitly presented files for AI messages
                     if (msg.role === 'assistant' && (msg._toolSteps?.length || msg._agentTimeline?.length) && msgDiv) {
