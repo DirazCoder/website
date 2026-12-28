@@ -81,6 +81,9 @@
 
     function init() {
         navEl = document.getElementById('sidebar-nav');
+        // Outside the chat section, so the sidebar can span the full window height.
+        const sidebar = document.getElementById('conversations-sidebar');
+        if (sidebar) document.body?.appendChild(sidebar);
         renderNav();
     }
 
