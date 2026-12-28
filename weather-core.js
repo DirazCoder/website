@@ -103,14 +103,8 @@ function weatherCardMarkdown(place, forecast) {
         current: forecast.current,
         days: forecast.days.slice(0, 5)
     };
-    const table = forecast.days.slice(0, 5)
-        .map(day => `| ${day.date} | ${day.description} | ${day.min}° / ${day.max}° |`)
-        .join('\n');
-    return '```weathercard\n' + JSON.stringify(block) + '\n```\n\n'
-        + `**${block.place}** — ${forecast.current.description}, ${forecast.current.temperature}°C`
-        + ` (wind ${forecast.current.wind} km/h, humidity ${forecast.current.humidity}%).\n\n`
-        + '| Date | Weather | Low / High |\n|---|---|---|\n' + table + '\n\n'
-        + ATTRIBUTION.weather + '.';
+    // Only the card: it already shows the conditions, forecast and credit.
+    return '```weathercard\n' + JSON.stringify(block) + '\n```';
 }
 
 function mapCardMarkdown(place, label) {
@@ -120,12 +114,7 @@ function mapCardMarkdown(place, label) {
         attribution: ATTRIBUTION.map,
         markers: [{ lat: place.latitude, lon: place.longitude, title: place.name }]
     };
-    return '```mapcard\n' + JSON.stringify(block) + '\n```\n\n'
-        + `**${place.name}**${place.country ? ', ' + place.country : ''}`
-        + `${place.admin1 ? ' (' + place.admin1 + ')' : ''} — ${place.latitude}, ${place.longitude}`
-        + `${place.timezone ? ', ' + place.timezone : ''}`
-        + `${place.population ? ', population ~' + place.population.toLocaleString('en-US') : ''}.\n\n`
-        + ATTRIBUTION.map + '.';
+    return '```mapcard\n' + JSON.stringify(block) + '\n```';
 }
 
 // ── Orchestration ────────────────────────────────────────────────────────────

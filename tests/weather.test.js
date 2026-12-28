@@ -50,8 +50,7 @@ test('weather tool chains geocode + forecast and builds card markdown', async ()
     assert.equal(block.place, 'Berlin, Germany');
     assert.equal(block.current.description, 'Slight rain');
     assert.match(block.attribution, /Open-Meteo/);
-    assert.ok(result.markdown.includes('| 2026-12-28 | Slight rain | 1° / 6° |'), 'forecast table present');
-    assert.match(result.markdown, /Weather data by Open-Meteo\.com/);
+    assert.ok(result.markdown.endsWith('```'), 'card only, no repeated text');
 });
 
 test('unknown places and API failures return errors, never invented weather', async () => {
@@ -71,5 +70,5 @@ test('mapCardMarkdown builds a mapcard block with attribution', () => {
     assert.equal(block.markers[0].lat, 52.5244);
     assert.equal(block.markers[0].lon, 13.4105);
     assert.match(block.attribution, /OpenStreetMap contributors/);
-    assert.match(markdown, /Map data © OpenStreetMap contributors\./);
+    assert.ok(markdown.endsWith('```'), 'card only, no repeated text');
 });
