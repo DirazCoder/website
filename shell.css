@@ -203,3 +203,35 @@ button.app-close::before {
 #conversations-sidebar { background: var(--app-surface) !important; border: 0 !important; border-right: 1px solid var(--app-border) !important; box-shadow: none !important; }
 .sidebar-project { margin-top: 8px; color: var(--app-text-2); }
 .conversation-item.in-project { margin-left: 18px; }
+
+.ask-dialog {
+    margin: auto;
+    width: min(420px, calc(100vw - 32px));
+    padding: 20px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius-lg);
+    color: var(--app-text);
+    font: 400 14px/1.4 var(--app-font);
+}
+.ask-dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+.ask-dialog label { display: block; font-weight: 600; }
+.ask-dialog input {
+    display: block;
+    width: 100%;
+    margin: 12px 0 16px;
+    padding: 9px 12px;
+    background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius-md);
+    color: var(--app-text);
+    font-weight: 400;
+}
+.ask-dialog div { display: flex; justify-content: flex-end; gap: 8px; }
+.ask-dialog button {
+    padding: 7px 14px;
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius);
+    cursor: pointer;
+}
+.ask-dialog button[value="ok"] { background: var(--app-text); color: var(--app-bg); }

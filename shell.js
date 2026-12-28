@@ -112,3 +112,44 @@
         init();
     }
 })();
+
+// In-app replacement for window.prompt(). Resolves to the typed string, or null on cancel.
+window.askText = function askText(label, initial = '') {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'ask-dialog';
+
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    const heading = document.createElement('label');
+    heading.textContent = label;
+    const input = document.createElement('input');
+    input.value = initial;
+    input.autocomplete = 'off';
+    heading.appendChild(input);
+
+    const actions = document.createElement('div');
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Cancel';
+    cancel.addEventListener('click', () => dialog.close());
+    const ok = document.createElement('button');
+    ok.value = 'ok';
+    ok.textContent = 'OK';
+    actions.append(cancel, ok);
+    form.append(heading, actions);
+    dialog.appendChild(form);
+
+    // Keeps Escape from also closing the screen underneath, and keeps the
+    // chat-menu shortcuts (Backspace deletes a chat) from firing behind us.
+    dialog.addEventListener('keydown', event => event.stopPropagation());
+
+    return new Promise(resolve => {
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            resolve(dialog.returnValue === 'ok' ? input.value : null);
+        });
+        document.body.appendChild(dialog);
+        dialog.showModal();
+        input.select();
+    });
+};

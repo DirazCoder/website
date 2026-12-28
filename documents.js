@@ -50,7 +50,7 @@
     // ── Actions ─────────────────────────────────────────────────────────────
 
     async function newDocument() {
-        const title = window.prompt('New document title');
+        const title = await window.askText('New document title');
         if (title === null) return;
         const clean = title.trim().slice(0, 200);
         if (!clean) return getComms()?.showToast?.('Document title cannot be empty.');

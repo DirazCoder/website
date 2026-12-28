@@ -62,15 +62,14 @@
         closeMenu();
     }
 
-    function rename() {
+    async function rename() {
         const entry = currentEntry();
         if (!entry) return;
-        const next = window.prompt('Rename chat', String(entry.title || ''));
-        if (next === null) return closeMenu();
-        const clean = next.trim().slice(0, 120);
-        if (!clean) return closeMenu();
-        updateEntry(entry.id, chat => { chat.title = clean; });
         closeMenu();
+        const next = await window.askText('Rename chat', String(entry.title || ''));
+        const clean = next?.trim().slice(0, 120);
+        if (!clean) return;
+        updateEntry(entry.id, chat => { chat.title = clean; });
     }
 
     function deleteChat() {

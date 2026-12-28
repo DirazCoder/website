@@ -79,7 +79,7 @@
     }
 
     async function createProject() {
-        const name = window.prompt('New project name');
+        const name = await window.askText('New project name');
         if (name === null) return;
         const clean = name.trim().slice(0, 200);
         if (!clean) return getComms()?.showToast?.('Project name cannot be empty.');
@@ -93,7 +93,7 @@
     }
 
     async function renameProject(project) {
-        const name = window.prompt('Rename project', project.name);
+        const name = await window.askText('Rename project', project.name);
         if (name === null) return;
         const clean = name.trim().slice(0, 200);
         if (!clean) return getComms()?.showToast?.('Project name cannot be empty.');
