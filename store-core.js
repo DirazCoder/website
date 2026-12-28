@@ -55,6 +55,13 @@ function initialize(appDataDir) {
             archived INTEGER NOT NULL DEFAULT 0,
             data TEXT NOT NULL DEFAULT '{}'
         );
+        CREATE TABLE IF NOT EXISTS published_pages (
+            id TEXT PRIMARY KEY,
+            content TEXT NOT NULL DEFAULT '',
+            content_type TEXT NOT NULL DEFAULT 'text/html',
+            created_at INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL DEFAULT 0
+        );
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
@@ -303,6 +310,32 @@ function setSetting(key, value) {
     return true;
 }
 
+// ── Published pages (unguessable public links) ─────────────────────────────────
+
+function upsertPage(page) {
+    const now = Date.now();
+    const created = page.created_at || now;
+    requireDb().prepare(`INSERT INTO published_pages (id, content, content_type, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET content = excluded.content,
+            content_type = excluded.content_type, updated_at = excluded.updated_at`)
+        .run(String(page.id || ''), String(page.content || ''), String(page.content_type || 'text/html'),
+            Number(created) || now, now);
+    return getPage(page.id);
+}
+
+function getPage(id) {
+    const row = requireDb().prepare('SELECT id, content, content_type, created_at, updated_at FROM published_pages WHERE id = ?')
+        .get(String(id || ''));
+    if (!row) return null;
+    return { id: row.id, content: row.content, content_type: row.content_type,
+        created_at: row.created_at, updated_at: row.updated_at };
+}
+
+function deletePage(id) {
+    return requireDb().prepare('DELETE FROM published_pages WHERE id = ?').run(String(id || '')).changes > 0;
+}
+
 function allSettings() {
     const out = {};
     for (const row of requireDb().prepare('SELECT key, value FROM settings').all()) {
@@ -492,6 +525,9 @@ module.exports = {
     getSetting,
     setSetting,
     allSettings,
+    upsertPage,
+    getPage,
+    deletePage,
     // memories
     listMemories,
     upsertMemory,

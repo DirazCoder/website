@@ -30,6 +30,7 @@ const ImagesCore = require('./images-core');
 const WeatherCore = require('./weather-core');
 const SportsCore = require('./sports-core');
 const CardsCore = require('./cards-core');
+const crypto = require('node:crypto');
 
 const PORT = process.env.PORT || 3000;
 const APP_DATA_DIR = path.join(
@@ -516,6 +517,29 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
             case 'weather': {
                 return await WeatherCore.weather({ place: String(args.place || '').slice(0, 80), days: Math.min(7, Math.max(1, Number(args.days) || 3)) });
             }
+            case 'publish_page': {
+                const content = String(args.content || '');
+                if (!content.trim()) return { error: 'publish_page needs HTML content.' };
+                if (content.length > 512 * 1024) return { error: 'Page too large (max 512KB).' };
+                const id = crypto.randomBytes(16).toString('hex');
+                store.upsertPage({ id, content, content_type: 'text/html' });
+                return { id, url: '/pages/' + id, note: 'The link is private but anyone who has it can view the page.' };
+            }
+            case 'update_published_page': {
+                const id = String(args.id || '');
+                if (!/^[a-f0-9]{32}$/.test(id)) return { error: 'Invalid page id.' };
+                const existing = store.getPage(id);
+                if (!existing) return { error: 'Page not found.' };
+                const content = String(args.content || '');
+                if (!content.trim()) return { error: 'update_published_page needs HTML content.' };
+                store.upsertPage({ ...existing, content, updated_at: Date.now() });
+                return { id, url: '/pages/' + id, updated: true };
+            }
+            case 'delete_published_page': {
+                const id = String(args.id || '');
+                if (!/^[a-f0-9]{32}$/.test(id)) return { error: 'Invalid page id.' };
+                return store.deletePage(id) ? { id, deleted: true } : { error: 'Page not found.' };
+            }
             case 'make_card': {
                 const raw = args.card && typeof args.card === 'object' ? args.card : null;
                 if (!raw) return { error: 'make_card needs a card object with a type field.' };
@@ -735,6 +759,9 @@ const AGENT_TOOLS = [
     { type:'function', function:{ name:'image_search', description:'Search free-to-use images (Openverse, falling back to Wikimedia Commons). Returns up to 8 images with title, image URL, source page, creator and license, plus ready-to-use markdown. Include the images in your reply with that markdown so the user sees them, always keep the source link, and say who made each image.', parameters:{ type:'object', properties:{ query:{type:'string'}, count:{type:'integer', description:'How many images (1-8, default 8)'} }, required:['query'] } } },
     { type:'function', function:{ name:'weather', description:'Current weather and a forecast for a place (Open-Meteo). Returns the place, current conditions, daily forecast and ready-to-use markdown including a weather card block — paste that markdown into your reply exactly so the user sees the card, and keep the attribution.', parameters:{ type:'object', properties:{ place:{type:'string'}, days:{type:'integer', description:'Forecast days (1-7, default 3)'} }, required:['place'] } } },
     { type:'function', function:{ name:'places', description:'Search for a place by name (Open-Meteo geocoding). Returns matches with coordinates, timezone and population, plus ready-to-use markdown including a map card — paste the markdown into your reply exactly so the user sees the map, and keep the attribution.', parameters:{ type:'object', properties:{ query:{type:'string'} }, required:['query'] } } },
+    { type:'function', function:{ name:'publish_page', description:'Publish an HTML page with a private, unguessable link (32 random hex chars). Returns the URL. The page is served in a strict sandbox (no network, no access to this app or its API). Use update_published_page and delete_published_page with the returned id. Always show the user the full link.', parameters:{ type:'object', properties:{ content:{type:'string', description:'Full HTML document'}, content_type:{type:'string'} }, required:['content'] } } },
+    { type:'function', function:{ name:'update_published_page', description:'Update the content of a previously published page (same link).', parameters:{ type:'object', properties:{ id:{type:'string'}, content:{type:'string'} }, required:['id','content'] } } },
+    { type:'function', function:{ name:'delete_published_page', description:'Delete (unpublish) a published page. Its link stops working immediately.', parameters:{ type:'object', properties:{ id:{type:'string'} }, required:['id'] } } },
     { type:'function', function:{ name:'make_card', description:'Validate and build a rich chat card: recipe (adjustable servings and timers), quiz (multiple choice with scoring), flashcards (flip cards), product (pick/carousel/comparison — NEVER invent prices or links: only include a price or link that came from a tool result, a file, or the user; otherwise omit them and the card shows "not provided"), linkpreview (call with url and fetch:true to read the real page title/description), translation, or draft (email/text with a copy button). Pass the card object with a type field (recipe, quiz, flashcards, product, linkpreview, translation, draft). Returns ready markdown with a fenced card block — paste it into your reply exactly so the user sees the interactive card. If it errors, fix the data or answer in plain text instead.', parameters:{ type:'object', properties:{ card:{type:'object', description:'The card object with a type field'} }, required:['card'] } } },
     { type:'function', function:{ name:'sports_scores', description:'Sports scores for a date (TheSportsDB, free API). Returns matches with real scores or "not started" and ready-to-use markdown - paste it into your reply and keep the attribution. NEVER invent or guess scores; if this tool errors or returns nothing, say you could not get the data.', parameters:{ type:'object', properties:{ date:{type:'string', description:'YYYY-MM-DD'}, sport:{type:'string', description:'One of: Soccer, Basketball, Ice Hockey, American Football, Baseball, Motorsport, Fighting, Tennis, Rugby, Golf'} }, required:['date'] } } },
     { type:'function', function:{ name:'sports_standings', description:'League standings table (TheSportsDB, free API). Returns the current table with ready-to-use markdown - paste it into your reply and keep the attribution. NEVER invent standings; if this tool errors, say you could not get the data.', parameters:{ type:'object', properties:{ league:{type:'string', description:'League name, e.g. "English Premier League"'}, season:{type:'string', description:'Optional, e.g. 2026-2027 for soccer or 2026 for US sports'}, sport:{type:'string'}, country:{type:'string', description:'Optional, narrows the league search, e.g. England'} }, required:['league'] } }},
@@ -2780,6 +2807,34 @@ function handleStore(req, res, pathname) {
         return json(405, { error: 'Method not allowed' });
     }
 
+    if (pathname === '/api/pages' && req.method === 'POST') {
+        return readBody().then(payload => {
+            const content = String(payload?.content ?? '');
+            if (!content.trim()) throw new Error('Page content must be non-empty');
+            if (content.length > 512 * 1024) throw new Error('Page content too large (max 512KB)');
+            const id = crypto.randomBytes(16).toString('hex');
+            store.upsertPage({ id, content, content_type: 'text/html' });
+            json(200, { success: true, page: { id, url: `/pages/${id}` } });
+        }).catch(error => json(400, { error: error.message }));
+    }
+
+    if (pathname.startsWith('/api/pages/') && (req.method === 'PUT' || req.method === 'DELETE')) {
+        const id = decodeURIComponent(pathname.slice('/api/pages/'.length));
+        if (!/^[a-f0-9]{32}$/.test(id)) return json(400, { error: 'Invalid page id' });
+        if (req.method === 'DELETE') {
+            return json(store.deletePage(id) ? 200 : 404, { success: true });
+        }
+        return readBody().then(payload => {
+            const content = String(payload?.content ?? '');
+            if (!content.trim()) throw new Error('Page content must be non-empty');
+            if (content.length > 512 * 1024) throw new Error('Page content too large (max 512KB)');
+            const existing = store.getPage(id);
+            if (!existing) throw new Error('Page not found');
+            store.upsertPage({ ...existing, content, updated_at: Date.now() });
+            json(200, { success: true });
+        }).catch(error => json(400, { error: error.message }));
+    }
+
     if (pathname === '/api/store/projects') {
         if (req.method === 'GET') {
             try { return json(200, { projects: store.listProjects() }); }
@@ -4609,6 +4664,7 @@ const server = http.createServer((req, res) => {
     if (pathname === '/api/store/chats' || pathname.startsWith('/api/store/chats/')
         || pathname === '/api/store/artifacts'
         || pathname === '/api/store/projects' || pathname.startsWith('/api/store/projects/')
+        || pathname === '/api/pages' || pathname.startsWith('/api/pages/')
         || pathname === '/api/store/settings' || pathname === '/api/store/search') {
         handleStore(req, res, pathname);
         return;
@@ -4618,6 +4674,29 @@ const server = http.createServer((req, res) => {
     if (shareMatch && req.method === 'GET') { handleSharedChatPage(req, res, shareMatch[1]); return; }
     if (handleMCPAction(req, res, pathname)) return;
     if (pathname === '/api/mcp') { handleMCPConfig(req, res); return; }
+
+    // ── Published pages ─────────────────────────────────────────────────────
+    // Private by default: a page exists only after the user (or the AI on their
+    // behalf) publishes it, and the link id is 32 hex chars of CSPRNG output.
+    if (pathname.startsWith('/pages/') && req.method === 'GET') {
+        // The public link: same server, but the page runs in an opaque sandbox
+        // with no network, no same-origin access and no API reachability.
+        const id = decodeURIComponent(pathname.slice('/pages/'.length));
+        if (!/^[a-f0-9]{32}$/.test(id) || !store.getPage(id)) {
+            res.writeHead(404, { 'Content-Type': 'text/plain' });
+            res.end('Page not found');
+            return;
+        }
+        const page = store.getPage(id);
+        res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors *; sandbox allow-scripts allow-forms allow-popups"
+        });
+        res.end(page.content);
+        return;
+    }
 
     if (pathname === '/api/plugins') {
         if (req.method === 'GET') {

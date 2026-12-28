@@ -33,6 +33,7 @@
     <script src="plugins.js"></script>
     <script src="weather-cards.js"></script>
     <script src="cards.js"></script>
+    <script src="publish.js"></script>
     <link rel="stylesheet" href="shell.css">
     <link rel="stylesheet" href="search.css">
     <link rel="stylesheet" href="library.css">
@@ -44,6 +45,7 @@
     <link rel="stylesheet" href="vendor/leaflet.css">
     <link rel="stylesheet" href="weather-cards.css">
     <link rel="stylesheet" href="cards.css">
+    <link rel="stylesheet" href="publish.css">
 <script>
 const MATHJAX_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js';
 const MATH_SOURCE_PATTERN = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?!\$)(?:\\.|[^\\$\n])+(?<!\\)\$(?!\$)/;
@@ -3920,6 +3922,7 @@ const VizBlocks = (() => {
                         </div>
                         <button type="button" id="artifact-comment-toggle" class="artifact-toolbar-button text-[10px] inline-flex items-center gap-1" aria-pressed="false" aria-label="Comment on an element in the HTML preview" title="Comment on preview elements" hidden onclick="Comms.togglePreviewCommentMode()"><svg aria-hidden="true" class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 9h10M7 13h6m-8 7 3.2-3H18a3 3 0 003-3V6a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 002 3z"/></svg>Comment</button>
                         <div class="ml-auto flex gap-2">
+                            <button type="button" id="artifact-publish-button" onclick="Publish.openForCurrent()" class="artifact-toolbar-button text-[10px]">Publish</button>
                             <button type="button" id="artifact-copy-button" onclick="Comms.copyArtifact()" class="artifact-toolbar-button text-[10px]">Copy</button>
                             <button type="button" id="artifact-download-button" onclick="Comms.downloadArtifact()" class="artifact-toolbar-button text-[10px]">Download</button>
                         </div>
