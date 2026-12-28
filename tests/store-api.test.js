@@ -146,14 +146,20 @@ test('saved data layer API: chats, settings, search, legacy memory migration', w
     const badKey = await request(port, 'PUT', '/api/store/settings', { settings: { '../../evil': 1 } });
     assert.equal(badKey.status, 400);
 
-    // Search finds the chat by a word from the message body.
+    // Search finds the chat by a word from the message body, its artifact by
+    // content, and always returns the projects and artifacts sections.
     const search = await request(port, 'GET', '/api/store/search?q=sqlite');
     assert.equal(search.status, 200);
     assert.equal(search.json.chats.length, 1);
     assert.equal(search.json.chats[0].id, 'conv-store-1');
     assert.match(search.json.chats[0].snippet, /sqlite/i);
+    assert.equal(search.json.artifacts.length, 1, 'the chat artifact is indexed and searchable');
+    assert.equal(search.json.artifacts[0].id, 'art-1');
+    assert.equal(search.json.artifacts[0].chatId, 'conv-store-1');
+    assert.deepEqual(search.json.projects, []);
     const noHit = await request(port, 'GET', '/api/store/search?q=zebra');
     assert.equal(noHit.json.chats.length, 0);
+    assert.equal(noHit.json.artifacts.length, 0);
 
     // Delete removes it.
     const del = await request(port, 'DELETE', '/api/store/chats/conv-store-1');

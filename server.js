@@ -2630,7 +2630,12 @@ function handleStore(req, res, pathname) {
         const url = new URL(req.url, 'http://localhost');
         const query = String(url.searchParams.get('q') || '').slice(0, 200);
         try {
-            return json(200, { query, chats: store.searchChats(query) });
+            return json(200, {
+                query,
+                chats: store.searchChats(query),
+                artifacts: store.searchArtifacts(query),
+                projects: store.searchProjects(query)
+            });
         } catch (e) {
             return json(500, { error: e.message });
         }

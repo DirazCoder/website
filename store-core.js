@@ -246,6 +246,42 @@ function listArtifacts() {
         .filter(Boolean);
 }
 
+function searchArtifacts(query, { limit = 10 } = {}) {
+    const text = String(query || '').trim();
+    if (!text) return [];
+    const like = `%${text.replace(/[%_]/g, ' ')}%`;
+    return requireDb().prepare(`
+        SELECT id, chat_id, title, type, updated_at,
+               substr(CASE WHEN instr(lower(title), lower(?)) > 0 THEN title ELSE substr(content, 1, 160) END, 1, 160) AS snippet
+        FROM artifacts
+        WHERE title LIKE ? OR content LIKE ?
+        ORDER BY updated_at DESC LIMIT ?
+    `).all(like, like, like, limit).map(row => ({
+        id: row.id,
+        chatId: row.chat_id,
+        title: String(row.title || ''),
+        type: String(row.type || ''),
+        updated_at: Number(row.updated_at) || 0,
+        snippet: String(row.snippet || '')
+    }));
+}
+
+function searchProjects(query, { limit = 10 } = {}) {
+    const text = String(query || '').trim();
+    if (!text) return [];
+    const like = `%${text.replace(/[%_]/g, ' ')}%`;
+    return requireDb().prepare(`
+        SELECT id, name, instructions, updated_at FROM projects
+        WHERE name LIKE ? OR instructions LIKE ?
+        ORDER BY updated_at DESC LIMIT ?
+    `).all(like, like, limit).map(row => ({
+        id: row.id,
+        name: String(row.name || ''),
+        updated_at: Number(row.updated_at) || 0,
+        snippet: String(row.instructions || '').slice(0, 160)
+    }));
+}
+
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 function getSetting(key, fallback = null) {
@@ -415,6 +451,9 @@ module.exports = {
     searchChats,
     // artifacts
     listArtifacts,
+    searchArtifacts,
+    // projects
+    searchProjects,
     // settings
     getSetting,
     setSetting,
