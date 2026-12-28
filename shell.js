@@ -59,7 +59,7 @@
                 button.appendChild(hint);
             }
             button.addEventListener('click', () => {
-                closeSidebar();
+                if (window.innerWidth < 768) closeSidebar();
                 link.onSelect?.();
             });
             navEl.appendChild(button);
@@ -84,6 +84,13 @@
         // Outside the chat section, so the sidebar can span the full window height.
         const sidebar = document.getElementById('conversations-sidebar');
         if (sidebar) document.body?.appendChild(sidebar);
+        // Picking anything in the sidebar leaves the full page that is open.
+        sidebar?.addEventListener?.('click', event => {
+            if (!event.target.closest('.sidebar-link, .conversation-item, #new-conversation')
+                || event.target.closest('.conversation-more')) return;
+            window.Library?.close();
+            window.Projects?.close();
+        }, true);
         renderNav();
     }
 

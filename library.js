@@ -158,11 +158,54 @@
         return node;
     }
 
+    // Opens a new chat with the prompt filled in, for the person to finish.
+    function startPrompt(text) {
+        close();
+        document.getElementById('new-conversation')?.click();
+        const input = document.getElementById('chat-input');
+        if (!input) return;
+        input.value = text;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+    }
+
+    function emptyState() {
+        const ideas = [
+            ['Build a habit tracker', 'App', 'Build me a habit tracker web app.'],
+            ['Turn notes into a plan', 'Document', 'Turn these notes into a clear plan:\n\n'],
+            ['Mock up a landing page', 'Design', 'Mock up a landing page for '],
+            ['Pitch an idea', 'Slides', 'Make me a short pitch deck for ']
+        ];
+        const box = document.createElement('div');
+        box.className = 'library-empty';
+        const title = document.createElement('h3');
+        title.textContent = 'Make something';
+        const text = document.createElement('p');
+        text.textContent = 'A document, slides, or any app you can describe.';
+        const surprise = document.createElement('button');
+        surprise.type = 'button';
+        surprise.textContent = 'Surprise me';
+        surprise.addEventListener('click', () => startPrompt(ideas[Math.floor(Math.random() * ideas.length)][2]));
+        const grid = document.createElement('div');
+        grid.className = 'library-ideas';
+        for (const [name, kind, prompt] of ideas) {
+            const card = document.createElement('button');
+            card.type = 'button';
+            const small = document.createElement('small');
+            small.textContent = kind;
+            card.append(name, small);
+            card.addEventListener('click', () => startPrompt(prompt));
+            grid.appendChild(card);
+        }
+        box.append(title, text, surprise, grid);
+        return box;
+    }
+
     function renderRecents() {
         const items = recentsItems(filterChats(state.chats, { query: state.query, archive: state.archive }), filterArtifacts(state.artifacts, { query: state.query, type: state.type }));
         if (state.error) contentEl.appendChild(statusNode(state.error));
         if (!items.length) {
-            contentEl.appendChild(statusNode('Nothing here yet. Chats and artifacts you create will appear in Recents.'));
+            contentEl.appendChild(state.query ? statusNode('Nothing matches this search.') : emptyState());
             return;
         }
         for (const entry of items) {
@@ -185,6 +228,10 @@
     function renderArtifacts() {
         const artifacts = filterArtifacts(state.artifacts, { query: state.query, type: state.type });
         if (state.error) contentEl.appendChild(statusNode(state.error));
+        if (!artifacts.length && !state.query && state.type === 'all') {
+            contentEl.appendChild(emptyState());
+            return;
+        }
         if (!artifacts.length) {
             contentEl.appendChild(statusNode(state.query || state.type !== 'all'
                 ? 'No artifacts match this search or filter.'
@@ -383,17 +430,12 @@
         heading.textContent = 'Your library';
         const actions = document.createElement('div');
         actions.className = 'library-actions';
-        const newBtn = document.createElement('button');
-        newBtn.type = 'button';
-        newBtn.textContent = 'New chat';
-        newBtn.addEventListener('click', newChat);
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.textContent = 'Close';
         closeBtn.classList.add('app-close');
         closeBtn.title = 'Close';
         closeBtn.addEventListener('click', close);
-        actions.append(newBtn, closeBtn);
         bar.append(heading, actions);
 
         const toolbar = document.createElement('div');
@@ -430,7 +472,27 @@
             state.archive = archiveFilter.value;
             render();
         });
-        toolbar.append(search, typeFilter, archiveFilter);
+        const menu = document.createElement('details');
+        menu.className = 'library-new';
+        const summary = document.createElement('summary');
+        summary.textContent = 'New';
+        const items = document.createElement('div');
+        const choose = (label, onClick) => {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.textContent = label;
+            item.addEventListener('click', () => { menu.open = false; onClick(); });
+            items.appendChild(item);
+        };
+        choose('Document', () => { close(); window.Documents?.open(); });
+        choose('Slides', () => startPrompt('Make me a slide deck about '));
+        choose('Spreadsheet', () => startPrompt('Make me a spreadsheet for '));
+        choose('App', () => startPrompt('Build me a small web app that '));
+        choose('Chat', newChat);
+        choose('Plugins', () => { close(); window.Plugins?.open(); });
+        menu.append(summary, items);
+        backdrop.addEventListener('click', event => { if (!menu.contains(event.target)) menu.open = false; });
+        actions.append(search, closeBtn);
 
         const tabs = document.createElement('div');
         tabs.className = 'library-tabs';
@@ -452,7 +514,8 @@
         contentEl = document.createElement('div');
         contentEl.className = 'library-content';
 
-        dialog.append(bar, toolbar, tabs, contentEl);
+        toolbar.append(tabs, typeFilter, archiveFilter, menu);
+        dialog.append(bar, toolbar, contentEl);
         backdrop.appendChild(dialog);
         document.body.appendChild(backdrop);
 
