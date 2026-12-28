@@ -3417,7 +3417,7 @@ async function connectMCPServer(serverId) {
                 if (!initialized?.protocolVersion || !initialized?.serverInfo?.name) {
                     throw new Error('Remote MCP server returned an invalid initialize response');
                 }
-                await connection.remote.request('notifications/initialized');
+                await connection.remote.notify('notifications/initialized');
                 const page = await connection.remote.request('tools/list', {});
                 if (!page || !Array.isArray(page.tools)) throw new Error('Remote MCP server returned invalid tools/list');
                 if (page.tools.length > MAX_MCP_TOOLS_PER_SERVER) throw new Error('Remote MCP server exposes too many tools');
@@ -3738,7 +3738,13 @@ function handleMCPConfig(req, res) {
                 }
                 const id = `mcp-${randomUUID()}`;
                 const entry = { id, name: name.trim(), enabled: true };
-                if (url) entry.url = url.trim();
+                if (url) {
+                    if (Object.values(env).some(value => typeof value !== 'string')) {
+                        res.writeHead(400); res.end(JSON.stringify({ error: 'env values must be strings' })); return;
+                    }
+                    entry.url = url.trim();
+                    entry.env = env; // sent as HTTP headers for remote servers
+                }
                 if (command) {
                     if (typeof command !== 'string' || !command.trim()) {
                         res.writeHead(400); res.end(JSON.stringify({ error: 'Command must be a non-empty executable name' })); return;

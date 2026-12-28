@@ -12460,6 +12460,15 @@ Please provide a detailed, well-structured response that directly addresses this
                             <button onclick="Comms.addMCPManual()" class="cyber-btn text-xs py-2 px-4 w-full" style="border-color: rgba(0,255,136,0.5); color: #00ff88;">✓ VALIDATE &amp; ADD</button>
                         </div>
 
+                        <!-- Remote server -->
+                        <div class="glass-panel p-4" style="border-color: rgba(0,255,136,0.3);">
+                            <h4 class="text-green-400 font-bold text-sm mb-3">Remote server (Zapier, etc.)</h4>
+                            <input id="mcp-remote-name" aria-label="Server name" placeholder="Server name" value="Zapier" class="w-full bg-black/50 border border-green-400/30 rounded p-2 text-sm mb-2">
+                            <input id="mcp-url" aria-label="Server URL" value="https://mcp.zapier.com/api/v1/connect" class="w-full bg-black/50 border border-green-400/30 rounded p-2 text-sm mb-2">
+                            <input id="mcp-token" type="password" autocomplete="off" aria-label="Access token" placeholder="Access token" class="w-full bg-black/50 border border-green-400/30 rounded p-2 text-sm mb-2">
+                            <button onclick="Comms.addMCPRemote()" class="cyber-btn text-xs py-2 px-4 w-full">ADD REMOTE SERVER</button>
+                        </div>
+
                         <!-- JSON Import -->
                         <div class="glass-panel p-4" style="border-color: rgba(0,243,255,0.3);">
                             <h4 class="text-cyan-400 font-bold text-sm mb-1">Import MCP JSON Config</h4>
@@ -12498,6 +12507,26 @@ Please provide a detailed, well-structured response that directly addresses this
                     } else {
                         this.showToast('❌ ' + (data.error || 'Failed'), 'error');
                     }
+                } catch (e) { this.showToast('Failed to add server', 'error'); }
+            },
+
+            async addMCPRemote() {
+                const name = document.getElementById('mcp-remote-name')?.value.trim();
+                const url = document.getElementById('mcp-url')?.value.trim();
+                const token = document.getElementById('mcp-token')?.value.trim();
+                if (!name || !url) { this.showToast('Server name and URL are required', 'error'); return; }
+                const env = token ? { Authorization: `Bearer ${token}` } : {};
+                try {
+                    const res = await fetch('/api/mcp', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name, url, env })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) { this.showToast(data.error || 'Failed to add server', 'error'); return; }
+                    this.showToast(`MCP server "${name}" added`, 'success');
+                    Modal.close();
+                    this.loadMCPServers();
                 } catch (e) { this.showToast('Failed to add server', 'error'); }
             },
 
