@@ -2653,6 +2653,8 @@ const VizBlocks = (() => {
             position: relative;
             margin: 3px 0;
         }
+        /* the browser's own clear button doubled up with the close button */
+        #chat-search-input::-webkit-search-cancel-button { display: none; }
         .message-content ul li::before {
             content: '▸';
             position: absolute;
@@ -6077,7 +6079,10 @@ const VizBlocks = (() => {
                 const file = this._extractFilesFromMsg(message).find(item => item.partIndex === partIndex);
                 if (!file) return;
 
-                const remainingContent = message.content.filter((_, itemIndex) => itemIndex !== partIndex);
+                // A removed file must not live on in the "session file" copy added when the text named it.
+                const sessionCopy = `[Session file still available: ${file.name}]`;
+                const remainingContent = message.content.filter((part, itemIndex) => itemIndex !== partIndex
+                    && !(part.type === 'text' && part.text.startsWith(sessionCopy)));
                 const remainingMessage = { ...message, content: remainingContent };
                 delete remainingMessage._files;
                 const remainingFiles = this._extractFilesFromMsg(remainingMessage);
@@ -9990,12 +9995,9 @@ const VizBlocks = (() => {
                     this._scheduleMathTypeset(contentDiv);
                 };
 
-                // Handle array content (text + images) - extract just the text
-                const originalText = typeof msg.content === 'string'
-                    ? msg.content
-                    : Array.isArray(msg.content)
-                        ? msg.content.filter(p => p.type === 'text').map(p => p.text).join('\n')
-                        : '';
+                // Only the typed text is editable. Attached files have their own remove buttons.
+                const originalText = msg.contentString
+                    ?? (typeof msg.content === 'string' ? msg.content : '');
 
                 // Replace content with textarea
                 this._clearMathTypesetting(contentDiv);
@@ -10020,16 +10022,17 @@ const VizBlocks = (() => {
                     if (this.isTyping) this._detachActiveResponse();
                     const index = this.history.indexOf(msg);
                     if (index < 0) { restoreOriginal(); return; }
-                    // Update message in history
-                    if (typeof msg.content === 'string') {
-                        msg.content = newContent;
-                    } else if (Array.isArray(msg.content)) {
-                        const textIndex = msg.content.findIndex(p => p.type === 'text');
-                        if (textIndex >= 0) msg.content[textIndex].text = newContent;
-                        else msg.content.unshift({ type: 'text', text: newContent });
-                    } else {
-                        msg.content = newContent;
-                    }
+                    // Rebuild from the typed text and the attachments still on the message, so nothing
+                    // stale (old session-file copies, old text) is sent again.
+                    const comments = msg._inlineComments?.length ? this._inlineCommentsContext(msg._inlineComments) : '';
+                    const attachmentIndexes = new Set(this._extractFilesFromMsg(msg).map(file => file.partIndex));
+                    const attachments = Array.isArray(msg.content)
+                        ? msg.content.filter((part, i) => part.type === 'image_url' || attachmentIndexes.has(i))
+                        : [];
+                    msg.content = attachments.length
+                        ? [{ type: 'text', text: newContent }, ...attachments, ...(comments ? [{ type: 'text', text: comments }] : [])]
+                        : [newContent, comments].filter(Boolean).join('\n\n');
+                    delete msg._files;
                     msg.contentString = newContent;
                     this._truncateConversationAt(index);
                     // Restore the message display inline (don't refreshChat - it causes flicker)
