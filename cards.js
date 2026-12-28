@@ -41,44 +41,42 @@
         const baseServings = Math.max(1, Math.round(Number(data.servings) || 1));
         let servings = baseServings;
 
-        const title = el('div', 'info-card-place', clean(data.title, 100));
-        const stepperRow = el('div', 'card-stepper');
+        const header = el('div', 'recipe-header');
+        const stepper = el('div', 'card-stepper');
         const minus = el('button', 'card-step-btn', '−');
-        const count = el('span', 'card-step-count', `${servings} servings`);
+        const count = el('span', 'card-step-count');
         const plus = el('button', 'card-step-btn', '+');
-        stepperRow.append(minus, count, plus);
+        minus.setAttribute('aria-label', 'Fewer servings');
+        plus.setAttribute('aria-label', 'More servings');
+        stepper.append(minus, count, plus);
+        header.append(el('div', 'recipe-title', clean(data.title, 100)), stepper);
 
-        const list = el('div', 'card-ingredients');
+        const list = el('ul', 'card-ingredients');
         const ingredients = (Array.isArray(data.ingredients) ? data.ingredients : []).slice(0, 40);
-        const renderIngredients = () => {
+        const FRACTIONS = [[0.125, '⅛'], [0.25, '¼'], [0.333, '⅓'], [0.5, '½'], [0.667, '⅔'], [0.75, '¾']];
+        const pretty = value => {
+            const whole = Math.floor(value);
+            const match = FRACTIONS.find(([size]) => Math.abs(value - whole - size) < 0.01);
+            return match ? `${whole || ''}${match[1]}` : String(Math.round(value * 100) / 100);
+        };
+        const render = () => {
+            count.textContent = `${servings} serving${servings === 1 ? '' : 's'}`;
             list.replaceChildren();
-            const factor = servings / baseServings;
             for (const ing of ingredients) {
-                const line = el('div', 'card-ingredient');
-                const amount = Number.isFinite(Number(ing.amount)) ? ing.amount : null;
-                const scaled = amount !== null
-                    ? (Math.round(amount * factor * 100) / 100).toString().replace(/\.0+$/, '')
-                    : '';
-                line.textContent = `${scaled ? scaled + ' ' : ''}${clean(ing.unit, 20)} ${clean(ing.item, 120)}`.trim();
+                const amount = ing.amount === null || ing.amount === undefined ? '' : pretty(Number(ing.amount) * servings / baseServings);
+                const line = el('li', 'card-ingredient');
+                line.append(el('span', 'recipe-amount', `${amount} ${clean(ing.unit, 30)}`.trim()), el('span', '', clean(ing.item, 120)));
                 list.appendChild(line);
             }
         };
-        renderIngredients();
+        render();
+        minus.addEventListener('click', () => { servings = Math.max(1, servings - 1); render(); });
+        plus.addEventListener('click', () => { servings = Math.min(50, servings + 1); render(); });
 
-        minus.addEventListener('click', () => {
-            servings = Math.max(1, servings - 1);
-            count.textContent = `${servings} servings`;
-            renderIngredients();
-        });
-        plus.addEventListener('click', () => {
-            servings = Math.min(50, servings + 1);
-            count.textContent = `${servings} servings`;
-            renderIngredients();
-        });
-
-        const steps = el('div', 'card-steps');
+        const steps = el('ol', 'card-steps');
         for (const step of (Array.isArray(data.steps) ? data.steps : []).slice(0, 30)) {
-            steps.appendChild(el('div', 'card-step-text', clean(step, 600)));
+            // The list numbers itself, so drop the "1. " the validator adds.
+            steps.appendChild(el('li', 'card-step-text', clean(step, 600).replace(/^\d+\.\s+/, '')));
         }
 
         const timers = el('div', 'card-timers');
@@ -107,7 +105,7 @@
             timers.appendChild(button);
         }
 
-        block.append(title, stepperRow, list, steps, timers);
+        block.append(header, el('div', 'recipe-heading', 'Ingredients'), list, el('div', 'recipe-heading', 'Method'), steps, timers);
     }
 
     // ── Quiz ──────────────────────────────────────────────────────────────────

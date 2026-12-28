@@ -27,12 +27,23 @@ function numberOrNull(value) {
     return Number.isFinite(num) ? num : null;
 }
 
+// Models send amounts as 2, "2", "1/2", "2 1/4" or "2½".
+const FRACTIONS = { '¼': ' 1/4', '½': ' 1/2', '¾': ' 3/4', '⅓': ' 1/3', '⅔': ' 2/3', '⅛': ' 1/8' };
+function parseAmount(value) {
+    const text = String(value ?? '').replace(/[¼½¾⅓⅔⅛]/g, c => FRACTIONS[c]).trim();
+    const parts = text.match(/^(?:(\d+)\s+)?(\d+)\/(\d+)$/);
+    if (!parts) return numberOrNull(value);
+    return Number(parts[3]) ? Number(parts[1] || 0) + Number(parts[2]) / Number(parts[3]) : null;
+}
+
 function normalizeRecipe(data) {
     const ingredients = (Array.isArray(data.ingredients) ? data.ingredients : []).slice(0, 40).map(item => {
-        const amount = numberOrNull(item?.amount);
+        const amount = parseAmount(item?.amount ?? item?.quantity);
+        // An amount that is not a number ("a pinch", "2-3") is kept as text so it never disappears.
+        const unparsed = amount === null ? clean(item?.amount ?? item?.quantity, 20) : '';
         return {
             amount,
-            unit: clean(item?.unit, 20),
+            unit: clean(`${unparsed} ${item?.unit ?? ''}`, 30),
             item: clean(item?.item || item?.name, 120) || null
         };
     }).filter(item => item.item);
@@ -144,7 +155,9 @@ const NORMALIZERS = {
 function normalizeCard(raw) {
     const source = raw && typeof raw === 'object' ? raw : null;
     if (!source) return { error: 'Card must be an object.' };
-    const type = clean(source.type, 20);
+    // Small models often leave out type, so work it out from the fields that are there.
+    const type = clean(source.type, 20)
+        || (source.ingredients ? 'recipe' : source.questions ? 'quiz' : source.cards ? 'flashcards' : source.products ? 'product' : '');
     if (!NORMALIZERS[type]) return { error: `Unknown card type "${type}". Valid: ${TYPES.join(', ')}.` };
     return NORMALIZERS[type](source);
 }

@@ -3863,6 +3863,7 @@ const VizBlocks = (() => {
                         </div>
 
                         <div class="glass-panel p-2 sm:p-4 max-w-4xl mx-auto">
+                            <div id="queued-messages" class="flex flex-col gap-1 mb-2" aria-live="polite"></div>
                             <div id="inline-comments-tray" class="flex flex-wrap gap-2 mb-2" aria-live="polite"></div>
                             <!-- Textarea + send button row -->
                             <div class="flex gap-2 items-end">
@@ -5176,6 +5177,7 @@ const VizBlocks = (() => {
             _imageLightboxKeyHandler: null,
             _imageLightboxPreviousFocus: null,
             _answeredAskCards: new Set(),
+            _queue: [],
             maxHistory: 50,
             isTyping: false,
             abortController: null,
@@ -5250,13 +5252,16 @@ const VizBlocks = (() => {
                 this._installFileRefVerifier();
 
                 sendBtn.addEventListener('click', () => {
-                    if (this.isTyping) {
+                    if (this.isTyping && !input.value.trim()) {
                         this.stopGeneration();
                     } else {
                         this.send();
                     }
                 });
                 clearBtn.addEventListener('click', () => this.clearChat());
+                input.addEventListener('input', () => {
+                    if (this.isTyping) this.updateSendButton(!input.value.trim());
+                });
 
                 // Magic prompt enhancement
                 magicBtn.addEventListener('click', () => this.enhancePrompt());
@@ -8026,6 +8031,7 @@ const VizBlocks = (() => {
             },
 
             _renderInlineCommentsTray() {
+                this._renderQueue(); // runs on every chat switch, which keeps the queue per chat
                 const tray = document.getElementById('inline-comments-tray');
                 if (!tray) return;
                 this._renderInlineCommentChips(tray, this.pendingInlineComments, true);
@@ -9303,6 +9309,7 @@ const VizBlocks = (() => {
                     this.abortController = null;
                     this.hideTyping();
                     this.updateSendButton(false);
+                    this._flushQueue();
                     this.clearThinkingTimer();
                     this.saveConversation();
                 });
@@ -9389,23 +9396,91 @@ const VizBlocks = (() => {
                 return null;
             },
 
+            _renderQueue() {
+                const tray = document.getElementById('queued-messages');
+                if (!tray) return;
+                tray.replaceChildren(...this._queue.filter(item => item.workspaceId === this.workspaceId).map(item => {
+                    const row = document.createElement('div');
+                    row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid rgba(255,255,255,.14);border-radius:10px;background:#242424;font-size:12px';
+                    const text = document.createElement('span');
+                    text.textContent = `Queued: ${item.text}`;
+                    text.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+                    row.appendChild(text);
+                    const take = () => {
+                        this._queue.splice(this._queue.indexOf(item), 1);
+                        this._renderQueue();
+                    };
+                    const actions = {
+                        'Edit': () => {
+                            take();
+                            const input = document.getElementById('chat-input');
+                            input.value = [item.text, input.value].filter(Boolean).join('\n');
+                            input.dispatchEvent(new Event('input'));
+                            input.focus();
+                        },
+                        'Send now': () => {
+                            take();
+                            if (this.isTyping) this.stopGeneration();
+                            // Let the stopped run finish unwinding before the next one starts.
+                            setTimeout(() => this.send({ queued: item.text }), 0);
+                        },
+                        'Remove': take
+                    };
+                    for (const [label, action] of Object.entries(actions)) {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.textContent = label;
+                        button.style.cssText = 'flex-shrink:0;color:#93c5fd';
+                        button.addEventListener('click', action);
+                        row.appendChild(button);
+                    }
+                    return row;
+                }));
+            },
+
+            // Runs after a reply ends on its own. A reply the user stopped leaves the queue waiting.
+            _flushQueue() {
+                setTimeout(() => {
+                    if (this.isTyping || this.userAborted || this.conversationEnded) return;
+                    const index = this._queue.findIndex(item => item.workspaceId === this.workspaceId);
+                    if (index < 0) return;
+                    const [next] = this._queue.splice(index, 1);
+                    this._renderQueue();
+                    this.send({ queued: next.text });
+                }, 0);
+            },
+
             async send(request) {
                 const ask = request?.askAnswer ? request : null;
+                const queued = request?.queued;
+                const direct = ask || queued; // neither touches the composer's draft, files or comments
                 if (this.conversationEnded) {
                     this.showToast('This conversation was ended. Start a new chat to continue.', 'error');
                     return;
                 }
                 const input = document.getElementById('chat-input');
-                const editedPastedText = !ask && this.pendingFiles.find(file =>
+                if (this.isTyping && !direct) {
+                    const text = input.value.trim();
+                    if (!text) return;
+                    this._queue.push({ text, workspaceId: this.workspaceId });
+                    input.value = '';
+                    input.dispatchEvent(new Event('input'));
+                    this._renderQueue();
+                    return;
+                }
+                const editedPastedText = !direct && this.pendingFiles.find(file =>
                     file.id === this._editingPastedTextId && file.pastedText
                 );
                 if (this._editingPastedTextId && !editedPastedText) this._editingPastedTextId = null;
                 if (editedPastedText) editedPastedText.data = input.value;
                 let message = ask ? `Answer to "${ask.question}": ${ask.askAnswer}`
-                    : editedPastedText ? '' : input.value.trim();
-                const inlineComments = ask ? [] : this.pendingInlineComments.slice(0, 20);
+                    : queued ? queued : editedPastedText ? '' : input.value.trim();
+                const inlineComments = direct ? [] : this.pendingInlineComments.slice(0, 20);
                 const hidden = Boolean(ask) || (!message && !this.pendingFiles.length && inlineComments.length > 0);
-                if (this.isTyping) return;
+                if (this.isTyping) {
+                    if (queued) this._queue.unshift({ text: queued, workspaceId: this.workspaceId });
+                    return;
+                }
 
                 if (inlineComments.some(comment => this._inlineCommentIsOutdated(comment))) {
                     const outdatedFiles = [...new Set(inlineComments
@@ -9421,7 +9496,7 @@ const VizBlocks = (() => {
                 // Enforce character limit
                 if (message.length > 8192) {
                     message = message.substring(0, 8192);
-                    if (!ask) {
+                    if (!direct) {
                         input.value = message;
                         document.getElementById('char-count').textContent = '8192/8192 (truncated)';
                     }
@@ -9438,7 +9513,7 @@ const VizBlocks = (() => {
                 let fileDataForDisplay = [];
 
                 // Process pending files — also save to sessionFiles for this chat
-                if (!ask && this.pendingFiles.length > 0) {
+                if (!direct && this.pendingFiles.length > 0) {
                     const contentParts = [];
 
                     // Add text if present
@@ -9545,7 +9620,7 @@ const VizBlocks = (() => {
                 if (msgCountEl) msgCountEl.textContent = this._msgCount;
 
                 // Clear input and files
-                if (!ask) {
+                if (!direct) {
                     input.value = '';
                     input.style.height = '60px';
                     document.getElementById('char-count').textContent = '0/8192';
@@ -9554,7 +9629,7 @@ const VizBlocks = (() => {
 
                 // Add to history
                 this.history.push(turn);
-                if (!ask) {
+                if (!direct) {
                     this.pendingInlineComments = [];
                     this._renderInlineCommentsTray();
                 }
@@ -9668,6 +9743,7 @@ const VizBlocks = (() => {
                 this.abortController = null;
                 this.hideTyping();
                 this.updateSendButton(false);
+                this._flushQueue();
                 this.clearThinkingTimer();
 
                 // Save conversation after each exchange
@@ -10049,6 +10125,7 @@ const VizBlocks = (() => {
                 this.abortController = null;
                 this.hideTyping();
                 this.updateSendButton(false);
+                this._flushQueue();
                 this.clearThinkingTimer();
                 this._clearActiveRun();
                 this.saveConversation();
@@ -10162,6 +10239,7 @@ const VizBlocks = (() => {
                 this.isTyping = false;
                 this.abortController = null;
                 this.updateSendButton(false);
+                this._flushQueue();
                 this._clearActiveRun();
                 this.saveConversation();
             },
