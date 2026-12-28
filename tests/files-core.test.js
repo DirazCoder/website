@@ -187,7 +187,7 @@ test('design ops: blocks, text, styles, attributes', async () => {
     assert.equal(retext.file.version, 3);
     assert.ok(retext.anchors.some(a => a.kind === 'component' && a.id === components[1].id), 'set_text anchors its component');
     components = store.getFile(created.file.id).content.pages[0].component.components;
-    assert.equal(components[1].components[0].text, 'Get started');
+    assert.equal(components[1].components[0].content, 'Get started');
     assert.equal(components[0].style.color, '#191919');
     assert.equal(components[2].attributes['data-kind'], 'intro');
     const removed = await run('lib_edit_file', { id: created.file.id, ops: [{ op: 'delete_component', component: components[2].id }] });

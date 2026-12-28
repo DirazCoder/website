@@ -132,6 +132,19 @@ function SheetApp({ initial, initialActive, host, fileId, version }) {
         }
     };
 
+    const askAI = () => {
+        const api = ref.current;
+        const selection = api?.getSelection?.()?.[0];
+        if (!selection || selection.row?.[0] === undefined) { host.toast('Select a cell first.'); return; }
+        const sheetName = (api.getAllSheets?.().find(sh => sh.status === 1) || {}).name || 'Sheet1';
+        const r = selection.row[0], c = selection.column?.[0] ?? 0;
+        let col = '';
+        let n = c;
+        do { col = String.fromCharCode(65 + (n % 26)) + col; n = Math.floor(n / 26) - 1; } while (n >= 0);
+        const value = api.getCellValue(r, c);
+        host.askAI(`${sheetName}!${col}${r + 1} = ${JSON.stringify(value ?? null)}`);
+    };
+
     const undoAiEdit = () => {
         host.undoAiEdit();
         setAiUndoAvailable(host.hasAiUndo());
@@ -151,6 +164,7 @@ function SheetApp({ initial, initialActive, host, fileId, version }) {
             React.createElement('button', { className: 'sheet-btn', onClick: () => exportAs('xlsx') }, 'Export .xlsx'),
             React.createElement('button', { className: 'sheet-btn', onClick: () => exportAs('csv') }, 'Export .csv'),
             aiUndoAvailable && React.createElement('button', { className: 'sheet-btn sheet-btn-accent', onClick: undoAiEdit }, 'Undo AI edit'),
+            React.createElement('button', { className: 'sheet-btn', onClick: () => askAI() }, 'Ask AI'),
             React.createElement('span', { className: 'sheet-legend' },
                 React.createElement('span', { className: 'sheet-legend-swatch' }), 'formula cells are tinted')
         ),
@@ -246,6 +260,7 @@ function createSheetEditor({ container, file, ctx }) {
     const host = {
         markDirty: () => ctx.onChanged(),
         toast: (message, tone) => ctx.toast(message, tone),
+        askAI: (text) => ctx.askAI(text),
         registerLive: (instanceVersion, sheets, api) => {
             if (instanceVersion !== renderVersion) return;   // stale instance
             live = { sheets, api };

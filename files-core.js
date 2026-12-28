@@ -732,7 +732,7 @@
                     if (typeof n.text === 'string') { n.text = text; replaced = true; }
                 };
                 walk(node);
-                if (!replaced) node.components = [{ type: 'textnode', text }];
+                if (!replaced) node.components = [{ type: 'textnode', content: text }];
                 return true;
             },
             set_style(content, op) {
@@ -795,21 +795,23 @@
         return false;
     }
 
+    // GrapesJS-native shapes: 'text' + 'image' are the builtin types; any
+    // other tag uses the default component with a tagName.
     function buildDesignBlock(op) {
         const kind = String(op.block || op.kind || 'text').toLowerCase();
         const id = uid('cmp');
         const text = String(op.text ?? 'New text');
         const style = op.css && typeof op.css === 'object'
             ? Object.fromEntries(Object.entries(op.css).map(([k, v]) => [String(k).slice(0, 60), String(v).slice(0, 500)])) : {};
-        const textNode = (t, extraStyle) => ({ type: 'textnode', ...(extraStyle ? { style: extraStyle } : {}), text: String(t) });
+        const textNode = t => ({ type: 'textnode', content: String(t) });
         switch (kind) {
-            case 'heading': return { id, type: 'heading', tagName: 'h2', style, components: [textNode(text)] };
-            case 'paragraph': case 'text': return { id, type: 'paragraph', tagName: 'p', style, components: [textNode(text)] };
-            case 'button': return { id, type: 'button', tagName: 'button', style, components: [textNode(text)] };
+            case 'heading': return { id, type: 'text', tagName: 'h2', style, components: [textNode(text)] };
+            case 'paragraph': case 'text': return { id, type: 'text', tagName: 'p', style, components: [textNode(text)] };
+            case 'button': return { id, type: 'text', tagName: 'button', style, components: [textNode(text)] };
             case 'image': return { id, type: 'image', tagName: 'img', attributes: { src: String(op.src || '') }, style };
-            case 'section': return { id, type: 'section', tagName: 'section', style, components: [textNode(text)] };
-            case 'divider': return { id, type: 'divider', tagName: 'hr', style };
-            default: return { id, type: 'paragraph', tagName: 'p', style, components: [textNode(text)] };
+            case 'section': return { id, type: 'default', tagName: 'section', style, components: [textNode(text)] };
+            case 'divider': return { id, type: 'default', tagName: 'hr', style };
+            default: return { id, type: 'text', tagName: 'p', style, components: [textNode(text)] };
         }
     }
 
