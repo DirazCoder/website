@@ -20,6 +20,7 @@
     <!-- DOMPurify — XSS sanitisation -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
     <script src="artifact-core.js"></script>
+    <script src="store-client.js"></script>
 <script>
 const MATHJAX_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js';
 const MATH_SOURCE_PATTERN = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?!\$)(?:\\.|[^\\$\n])+(?<!\\)\$(?!\$)/;
@@ -6822,6 +6823,9 @@ const VizBlocks = (() => {
                         this.showToast('Conversation could not be saved locally. Large attachments may exceed browser storage; export the chat or remove attachments.', 'error');
                     }
                 }
+                // Mirror to the saved data layer on the server, even when the
+                // local cache is full (that is exactly when the server copy matters).
+                if (window.ServerStore) ServerStore.saveChat(conversation);
                 this.loadConversationsList();
             },
 
@@ -7187,6 +7191,7 @@ const VizBlocks = (() => {
                 }
                 conversations = conversations.filter(c => c.id !== convId);
                 localStorage.setItem('aether-conversations', JSON.stringify(conversations));
+                if (window.ServerStore) ServerStore.deleteChat(convId);
                 this._deleteWorkspace(conversation.workspaceId || 'legacy', convId);
                 this.loadConversationsList();
             },
@@ -7224,6 +7229,7 @@ const VizBlocks = (() => {
                     } catch (error) {
                         console.error('[Chat] Could not clear saved conversation:', error);
                     }
+                    if (window.ServerStore) ServerStore.deleteChat(this.currentConversationId);
                 }
                 this.currentConversationId = null;
                 this.workspaceId = this.createWorkspaceId();
@@ -13262,8 +13268,18 @@ Please provide a detailed, well-structured response that directly addresses this
             setTimeout(()=>Customizer.loadSaved(),300);
         });
 
-        document.addEventListener('DOMContentLoaded', () => {
+        document.addEventListener('DOMContentLoaded', async () => {
             detectEnvironment();
+
+            // Migrate/restore saved data (chats + settings) from the server
+            // before the UI reads localStorage. Bounded so an unreachable
+            // server never blocks startup.
+            if (window.ServerStore) {
+                await Promise.race([
+                    ServerStore.migrate(),
+                    new Promise(resolve => setTimeout(resolve, 2000))
+                ]);
+            }
 
             // Initialize components
             Loadout.load();

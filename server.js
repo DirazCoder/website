@@ -24,6 +24,7 @@ const { createHash, randomUUID } = require('crypto');
 const sandbox = require('./sandbox');   // agent shell commands run in a WASM Linux VM, never on the host
 const { extractMemoryFromMessage: extractMemoryPure } = require('./memory-core');
 const { runSubAgent, buildSubAgentSystemPrompt, subAgentToolList, SUBAGENT_LIMITS } = require('./subagent-core');
+const store = require('./store-core');
 
 const PORT = process.env.PORT || 3000;
 const APP_DATA_DIR = path.join(
@@ -2484,42 +2485,57 @@ function migrateLegacyJsonFile(fileName, validate, label) {
 // Load memories from file on startup
 function loadMemoriesFromFile() {
     try {
+        // Very old installs kept memories.json in the project root; move it into
+        // the app-data folder first (unchanged legacy behaviour).
         migrateLegacyJsonFile('memories.json', data =>
             data && typeof data === 'object' && !Array.isArray(data)
             && Object.values(data).every(Array.isArray),
         'Memory');
+        // One-time migration: memories used to live in memories.json. Import the
+        // file into sqlite once (keeping a timestamped backup; the original file
+        // is left in place and never rewritten, so nothing can be lost).
         if (fs.existsSync(MEMORY_FILE)) {
-            const data = JSON.parse(fs.readFileSync(MEMORY_FILE, 'utf8'));
-            Object.entries(data).forEach(([sessionId, memories]) => {
-                const safeMemories = Array.isArray(memories) ? memories.filter(memory =>
-                    memory && typeof memory === 'object'
-                    && typeof memory.content === 'string'
-                ).slice(-100).map(memory => ({
-                    ...memory,
-                    content: String(memory.content)
-                        .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-                        .replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
-                        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, 1000),
-                    id: typeof memory.id === 'string' ? memory.id.slice(0, 100) : `mem-${randomUUID()}`
-                })) : [];
-                memoryStore.set(sessionId, safeMemories);
+            store.importLegacyJson(MEMORY_FILE, 'memories', parsed => {
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+                    || !Object.values(parsed).every(Array.isArray)) return 0;
+                let rows = 0;
+                for (const [sessionId, memories] of Object.entries(parsed)) {
+                    const safeMemories = Array.isArray(memories) ? memories.filter(memory =>
+                        memory && typeof memory === 'object'
+                        && typeof memory.content === 'string'
+                    ).slice(-100).map(memory => ({
+                        ...memory,
+                        content: String(memory.content)
+                            .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+                            .replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
+                            .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, 1000),
+                        id: typeof memory.id === 'string' ? memory.id.slice(0, 100) : `mem-${randomUUID()}`
+                    })) : [];
+                    store.replaceSessionMemories(sessionId, safeMemories);
+                    rows += safeMemories.length;
+                }
+                return rows;
             });
-            console.log('[Memory] Loaded memories from AETHER app data');
         }
+        for (const [sessionId, memories] of store.allMemorySessions()) {
+            memoryStore.set(sessionId, memories.map(memory => ({
+                ...memory,
+                timestamp: memory.created_at || memory.timestamp
+            })));
+        }
+        const total = [...memoryStore.values()].reduce((n, list) => n + list.length, 0);
+        if (total) console.log(`[Memory] Loaded ${total} memories from the saved data layer`);
     } catch (e) {
         console.error('[Memory] Failed to load memories:', e.message);
     }
 }
 
-// Save memories to file
+// Persist the in-memory store to sqlite (one row set per session).
 function saveMemoriesToFile() {
     try {
-        ensureAppDataDirectory();
-        const data = {};
         memoryStore.forEach((memories, sessionId) => {
-            data[sessionId] = memories;
+            store.replaceSessionMemories(sessionId, memories);
         });
-        fs.writeFileSync(MEMORY_FILE, JSON.stringify(data, null, 2));
     } catch (e) {
         console.error('[Memory] Failed to save memories:', e.message);
     }
@@ -2535,6 +2551,92 @@ function getSessionMemories(sessionId) {
 // Auto-extract memory from user message
 function extractMemoryFromMessage(message) {
     return extractMemoryPure(message);
+}
+
+// Saved data layer API: chats (mirrored from the client), settings and search.
+function handleStore(req, res, pathname) {
+    const json = (status, data) => {
+        res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' });
+        res.end(JSON.stringify(data));
+    };
+    const readBody = () => new Promise((resolve, reject) => {
+        let body = '';
+        let size = 0;
+        req.on('data', chunk => {
+            size += chunk.length;
+            if (size > 20 * 1024 * 1024) { req.destroy(); reject(new Error('Payload too large (max 20MB)')); return; }
+            body += chunk;
+        });
+        req.on('end', () => {
+            try { resolve(JSON.parse(body || '{}')); } catch (e) { reject(new Error('Invalid JSON')); }
+        });
+        req.on('error', reject);
+    });
+
+    if (pathname === '/api/store/chats') {
+        if (req.method === 'GET') {
+            try { return json(200, { chats: store.listChats() }); }
+            catch (e) { return json(500, { error: e.message }); }
+        }
+        if (req.method === 'PUT') {
+            return readBody().then(entry => {
+                if (!entry || typeof entry.id !== 'string' || !entry.id) throw new Error('Chat must have a string id');
+                store.upsertChat(entry);
+                json(200, { success: true, id: entry.id });
+            }).catch(error => json(error.message.includes('Payload too large') ? 413 : 400, { error: error.message }));
+        }
+        return json(405, { error: 'Method not allowed' });
+    }
+
+    if (pathname.startsWith('/api/store/chats/')) {
+        const id = decodeURIComponent(pathname.slice('/api/store/chats/'.length));
+        try {
+            if (req.method === 'GET') {
+                const chat = store.getChat(id);
+                return chat ? json(200, { chat }) : json(404, { error: 'Chat not found' });
+            }
+            if (req.method === 'DELETE') {
+                return json(store.deleteChat(id) ? 200 : 404, { success: true });
+            }
+        } catch (e) {
+            return json(500, { error: e.message });
+        }
+        return json(405, { error: 'Method not allowed' });
+    }
+
+    if (pathname === '/api/store/settings') {
+        if (req.method === 'GET') {
+            return json(200, { settings: store.allSettings() });
+        }
+        if (req.method === 'PUT') {
+            return readBody().then(payload => {
+                const entries = payload && typeof payload === 'object' && payload.settings && typeof payload.settings === 'object'
+                    ? Object.entries(payload.settings)
+                    : (payload && typeof payload.key === 'string' ? [[payload.key, payload.value]] : null);
+                if (!entries || !entries.length) throw new Error('Body must be {settings:{...}} or {key,value}');
+                for (const [key, value] of entries) {
+                    if (!/^aether-[a-z0-9-]{1,64}$/.test(String(key))) throw new Error(`Invalid settings key: ${key}`);
+                    const encoded = JSON.stringify(value === undefined ? null : value);
+                    if (encoded.length > 256 * 1024) throw new Error('Setting value too large');
+                    store.setSetting(key, value === undefined ? null : value);
+                }
+                json(200, { success: true });
+            }).catch(error => json(400, { error: error.message }));
+        }
+        return json(405, { error: 'Method not allowed' });
+    }
+
+    if (pathname === '/api/store/search' && req.method === 'GET') {
+        const url = new URL(req.url, 'http://localhost');
+        const query = String(url.searchParams.get('q') || '').slice(0, 200);
+        try {
+            return json(200, { query, chats: store.searchChats(query) });
+        } catch (e) {
+            return json(500, { error: e.message });
+        }
+    }
+
+    return json(404, { error: 'Not found' });
 }
 
 function handleMemories(req, res, sessionId) {
@@ -3636,17 +3738,38 @@ function loadMCPFromFile() {
                 server && typeof server === 'object' && typeof server.id === 'string'
             ),
         'MCP');
-        if (fs.existsSync(MCP_FILE)) {
-            const data = JSON.parse(fs.readFileSync(MCP_FILE, 'utf8'));
-            data.forEach(s => mcpServers.set(s.id, s));
-            console.log('[MCP] Loaded', mcpServers.size, 'servers from AETHER app data');
+        // One-time import of the old mcp_servers.json into sqlite (backed up first).
+        if (fs.existsSync(MCP_FILE) && store.mcpServerCount() === 0) {
+            store.importLegacyJson(MCP_FILE, 'mcp_servers', parsed => {
+                if (!Array.isArray(parsed)) return 0;
+                let rows = 0;
+                for (const server of parsed) {
+                    if (!server || typeof server !== 'object' || typeof server.id !== 'string') continue;
+                    store.upsertMCPServer(server.id, server);
+                    rows++;
+                }
+                return rows;
+            });
         }
+        for (const server of store.listMCPServers()) {
+            mcpServers.set(server.id, { ...server });
+        }
+        if (mcpServers.size) console.log('[MCP] Loaded', mcpServers.size, 'servers from the saved data layer');
     } catch (e) { console.error('[MCP] Load error:', e.message); }
 }
 
 function saveMCPToFile() {
-    ensureAppDataDirectory();
-    fs.writeFileSync(MCP_FILE, JSON.stringify([...mcpServers.values()], null, 2));
+    try {
+        // Replace the sqlite copy so removals are reflected too.
+        for (const server of mcpServers.values()) {
+            store.upsertMCPServer(server.id, server);
+        }
+        for (const saved of store.listMCPServers()) {
+            if (!mcpServers.has(saved.id)) store.deleteMCPServer(saved.id);
+        }
+    } catch (e) {
+        console.error('[MCP] Save error:', e.message);
+    }
 }
 
 function getPublicMCPServer(server) {
@@ -4142,6 +4265,11 @@ const server = http.createServer((req, res) => {
         handleMemories(req, res, sessionId);
         return;
     }
+    if (pathname === '/api/store/chats' || pathname.startsWith('/api/store/chats/')
+        || pathname === '/api/store/settings' || pathname === '/api/store/search') {
+        handleStore(req, res, pathname);
+        return;
+    }
     if (handleMCPAction(req, res, pathname)) return;
     if (pathname === '/api/mcp') { handleMCPConfig(req, res); return; }
 
@@ -4225,7 +4353,9 @@ process.on('SIGINT', () => shutdownServer('SIGINT'));
 process.on('SIGTERM', () => shutdownServer('SIGTERM'));
 
 server.listen(PORT, () => {
-    // Load persisted memories on startup
+    // Load persisted data on startup (sqlite store; legacy JSON files are
+    // imported once with a backup, never deleted).
+    store.initialize(APP_DATA_DIR);
     loadMemoriesFromFile();
     loadMCPFromFile();
     console.log(`
