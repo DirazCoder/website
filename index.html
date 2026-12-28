@@ -5265,6 +5265,15 @@ const VizBlocks = (() => {
                     }
                 });
                 clearBtn.addEventListener('click', () => this.clearChat());
+                document.addEventListener('keydown', (e) => {
+                    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f') return;
+                    // Settings has no search of its own, so the browser's find still works there.
+                    if (document.getElementById('system')?.open) return;
+                    e.preventDefault();
+                    const bar = document.getElementById('chat-search-bar');
+                    if (bar.classList.contains('hidden')) this.toggleSearch();
+                    document.getElementById('chat-search-input').select();
+                });
                 input.addEventListener('input', () => {
                     if (this.isTyping) this.updateSendButton(!input.value.trim());
                 });
