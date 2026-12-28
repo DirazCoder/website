@@ -176,7 +176,7 @@ const EDITOR_CSS = `
 .doc-page .ProseMirror th { background: var(--app-surface-2); font-weight: 600; color: var(--app-text); }
 .doc-page .ProseMirror .selectedCell { background: rgba(59, 130, 246, .18); }
 .doc-page .ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--app-muted); float: left; height: 0; pointer-events: none; }
-.doc-comment-bar { display: none; position: absolute; inset: 0 0 0 auto; z-index: 5; width: min(320px, 44%); border-left: 1px solid var(--app-border-soft); overflow-y: auto; padding: 18px; background: #202020; box-shadow: -16px 0 40px rgba(0,0,0,.24); }
+.doc-comment-bar { display: none; flex: none; width: min(320px, 44%); border-left: 1px solid var(--app-border-soft); overflow-y: auto; padding: 18px; background: #202020; }
 .doc-root.comments-open .doc-comment-bar { display: block; }
 .doc-comment-bar h4 { margin: 2px 0 10px; font: 600 12px/1.3 var(--app-font); color: var(--app-muted); text-transform: none; }
 .doc-comment { padding: 9px 10px; background: var(--app-surface-2); border: 1px solid var(--app-border-soft); border-radius: var(--app-radius); margin-bottom: 8px; font: 400 12px/1.45 var(--app-font); }
@@ -198,7 +198,7 @@ const EDITOR_CSS = `
 .doc-askai-hint.show { display: block; }
 @keyframes doc-flash { 0% { background-color: rgba(59,130,246,.35); } 100% { background-color: transparent; } }
 .doc-page .ProseMirror [data-block-id].ws-flash { animation: doc-flash 1.8s ease-out 1; border-radius: 4px; }
-@media (max-width: 720px) { .doc-scroll { padding: 12px; } .doc-page { min-height: 520px; padding: 32px 24px 48px; } .doc-comment-bar { width: min(320px, 84vw); } }
+@media (max-width: 720px) { .doc-scroll { padding: 12px; } .doc-page { min-height: 520px; padding: 32px 24px 48px; } .doc-comment-bar { position: absolute; inset: 0 0 0 auto; z-index: 5; width: min(320px, 84vw); } }
 `;
 
 function injectStyles() {
@@ -508,7 +508,7 @@ function createDocEditor({ container, file, ctx }) {
             const text = input.value.trim();
             if (!text) return;
             pushComment(currentBlockId(), text);
-            input.value = '';
+            commentBar.querySelector('.doc-comment-add input').focus();
             ctx.onChanged();
         };
         input.addEventListener('keydown', event => {

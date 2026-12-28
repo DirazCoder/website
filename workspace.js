@@ -468,6 +468,7 @@
     function makeContext(tab) {
         return {
             onChanged() {
+                tab.edits = (tab.edits || 0) + 1;
                 if (tab.dirty) return;
                 tab.dirty = true;
                 renderTabs();
@@ -505,6 +506,7 @@
         if (!tab.editor || tab.saving || tab.loadFailed) return;
         if (!tab.dirty && !silent) return;
         let content;
+        const savedEdits = tab.edits;
         try {
             content = tab.editor.getContent();
         } catch (error) {
@@ -520,9 +522,11 @@
                 base_version: tab.file.version
             });
             tab.file = data.file;
-            tab.dirty = false;
+            // Edits made while the request was in flight are not in `content`.
+            tab.dirty = tab.edits !== savedEdits;
             tab.saving = false;
             tab.lastSaved = Date.now();
+            if (tab.dirty) scheduleSave(tab);
         } catch (error) {
             tab.saving = false;
             if (error.status === 409) {
