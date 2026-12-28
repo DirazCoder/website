@@ -373,7 +373,7 @@
         heading.textContent = 'Design systems';
         const actions = document.createElement('div');
         actions.className = 'design-actions';
-        actions.append(mkButton('New design system', newSystem), mkButton('Close', close));
+        actions.append(mkButton('New design system', newSystem), Object.assign(mkButton('Close', close), { className: 'app-close', title: 'Close' }));
         bar.append(heading, actions);
 
         contentEl = document.createElement('div');

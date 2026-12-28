@@ -182,7 +182,7 @@
             for (const file of items.files) {
                 const meta = file.size ? formatBytes(file.size) : (file.data ? formatBytes(approxSize(file.data)) : '');
                 grid.appendChild(card('file', file.name, meta, thumb => {
-                    thumb.textContent = '📄';
+                    thumb.classList.add('content-thumb-file');
                 }, () => downloadItem(file)));
             }
             contentEl.appendChild(grid);
@@ -217,6 +217,8 @@
         previewEl.className = 'content-preview-modal';
         previewEl.addEventListener('mousedown', event => { if (event.target === previewEl) closePreview(); });
         const closeBtn = mkButton('Close', closePreview);
+        closeBtn.className = 'app-close';
+        closeBtn.title = 'Close';
         previewEl.appendChild(closeBtn);
         document.body.appendChild(previewEl);
         return previewEl;
@@ -297,7 +299,7 @@
         heading.textContent = 'Chat content';
         const actions = document.createElement('div');
         actions.style.cssText = 'display:flex;gap:8px';
-        actions.appendChild(mkButton('Close', close));
+        actions.appendChild(Object.assign(mkButton('Close', close), { className: 'app-close', title: 'Close' }));
         bar.append(heading, actions);
 
         contentEl = document.createElement('div');

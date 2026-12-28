@@ -431,6 +431,8 @@
         actions.className = 'share-actions';
         const newBtn = mkButton('New project', createProject);
         const closeBtn = mkButton('Close', close);
+        closeBtn.className = 'app-close';
+        closeBtn.title = 'Close';
         actions.append(newBtn, closeBtn);
         bar.append(heading, actions);
 

@@ -154,3 +154,31 @@
 @media (max-width: 640px) {
     #conversations-sidebar { width: min(280px, 85vw) !important; }
 }
+
+/* The hidden attribute must win over display:flex on dialogs and backdrops. */
+[hidden] { display: none !important; }
+
+/* Icon close button. The "Close" text stays for screen readers. */
+button.app-close {
+    flex: none; display: grid; place-items: center;
+    width: 32px !important; height: 32px !important; padding: 0 !important;
+    font-size: 0 !important; line-height: 0; color: var(--app-muted);
+    background: transparent; border: 0; border-radius: var(--app-radius); cursor: pointer;
+}
+button.app-close:hover { background: var(--app-surface-hover); color: #fff; }
+button.app-close::before {
+    content: ""; width: 18px; height: 18px; background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Recent chats: one line each, grouped by date, actions behind a menu button. */
+.conversation-group { padding: 12px 10px 4px; font: 600 11px/1.2 var(--app-font); color: var(--app-muted); }
+.conversation-item .conversation-more {
+    flex: none; width: 24px; height: 20px; padding: 0; opacity: 0;
+    background: transparent; border: 0; border-radius: 4px; color: var(--app-muted); cursor: pointer;
+}
+.conversation-item:hover .conversation-more,
+.conversation-item:focus-within .conversation-more,
+.conversation-item.active .conversation-more { opacity: 1; }
+.conversation-item .conversation-more:hover { color: #fff; }
+@media (hover: none) { .conversation-item .conversation-more { opacity: 1; } }

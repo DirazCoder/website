@@ -338,7 +338,7 @@
         heading.textContent = 'Plugins';
         const actions = document.createElement('div');
         actions.className = 'plugins-actions';
-        actions.append(mkButton('New plugin', newPlugin), mkButton('Close', close));
+        actions.append(mkButton('New plugin', newPlugin), Object.assign(mkButton('Close', close), { className: 'app-close', title: 'Close' }));
         bar.append(heading, actions);
 
         contentEl = document.createElement('div');

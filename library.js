@@ -390,6 +390,8 @@
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.textContent = 'Close';
+        closeBtn.classList.add('app-close');
+        closeBtn.title = 'Close';
         closeBtn.addEventListener('click', close);
         actions.append(newBtn, closeBtn);
         bar.append(heading, actions);

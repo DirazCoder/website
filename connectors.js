@@ -168,7 +168,7 @@
         heading.textContent = 'Find connectors';
         const actions = document.createElement('div');
         actions.className = 'connector-actions';
-        actions.appendChild(mkButton('Close', close));
+        actions.appendChild(Object.assign(mkButton('Close', close), { className: 'app-close', title: 'Close' }));
         bar.append(heading, actions);
 
         const toolbar = document.createElement('div');

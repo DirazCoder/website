@@ -68,6 +68,8 @@
         const heading = document.createElement('h3');
         heading.textContent = 'Publish page';
         const closeBtn = mkButton('Close', close);
+        closeBtn.className = 'app-close';
+        closeBtn.title = 'Close';
         bar.append(heading, closeBtn);
 
         const content = document.createElement('div');

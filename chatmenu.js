@@ -6,6 +6,7 @@
 (function ChatMenuInit() {
     let menuEl = null;
     let shareDialogEl = null;
+    let targetId = null; // chat the open menu acts on; null = current chat
 
     function getComms() {
         if (window.Comms) return window.Comms;
@@ -23,7 +24,7 @@
 
     function currentEntry() {
         const comms = getComms();
-        const id = comms?.currentConversationId;
+        const id = targetId || comms?.currentConversationId;
         if (!id) return null;
         return readChats().find(chat => chat?.id === id) || null;
     }
@@ -45,7 +46,7 @@
         const titleEl = document.getElementById('chat-title');
         if (!titleEl) return;
         const comms = getComms();
-        const entry = currentEntry();
+        const entry = readChats().find(chat => chat?.id === comms?.currentConversationId);
         titleEl.textContent = entry ? String(entry.title || 'Untitled conversation') : 'New chat';
         void comms;
     }
@@ -217,9 +218,10 @@
         return button;
     }
 
-    function openMenu() {
+    function openMenu(convId = null, point = null) {
         const comms = getComms();
         if (!comms) return;
+        targetId = convId;
         const entry = currentEntry();
         if (!entry) return;
         if (!menuEl) menuEl = buildMenu();
@@ -234,7 +236,8 @@
         menuEl.appendChild(menuItem('Delete chat', 'Backspace', deleteChat, true));
 
         const button = document.getElementById('chat-menu-btn');
-        const rect = button ? button.getBoundingClientRect() : { left: 40, top: 40, width: 32, height: 32 };
+        const rect = point ? { left: point.x, bottom: point.y - 6 }
+            : button ? button.getBoundingClientRect() : { left: 40, bottom: 72 };
         menuEl.hidden = false;
         const menuRect = menuEl.getBoundingClientRect();
         const left = Math.min(rect.left, window.innerWidth - menuRect.width - 8);
@@ -247,6 +250,7 @@
     function closeMenu() {
         if (!menuEl) return;
         menuEl.hidden = true;
+        targetId = null;
     }
 
     function menuIsOpen() {
@@ -286,6 +290,17 @@
             closeMenu();
         }, true);
         document.addEventListener('keydown', onKeydown);
+        document.addEventListener('contextmenu', event => {
+            const item = event.target instanceof Element && event.target.closest('.conversation-item');
+            if (!item) { closeMenu(); return; }
+            event.preventDefault();
+            // The keyboard menu key reports 0,0, so anchor to the row instead.
+            const rect = item.getBoundingClientRect();
+            const point = event.clientX || event.clientY
+                ? { x: event.clientX, y: event.clientY }
+                : { x: rect.left + 12, y: rect.bottom };
+            openMenu(item.dataset.convId, point);
+        });
 
         // Keep the title in step with the conversation lifecycle.
         const comms = getComms();

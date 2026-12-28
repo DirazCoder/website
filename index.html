@@ -7035,28 +7035,40 @@ const VizBlocks = (() => {
                     return;
                 }
 
-                list.innerHTML = matches.map(conv => `
+                const startOfToday = new Date().setHours(0, 0, 0, 0);
+                const groupOf = conv => {
+                    if (conv.pinned) return 'Pinned';
+                    const time = Number(new Date(conv.timestamp));
+                    if (time >= startOfToday) return 'Today';
+                    return time >= startOfToday - 7 * 86400000 ? 'Previous 7 days' : 'Older';
+                };
+                let lastGroup = '';
+                list.innerHTML = matches.map(conv => {
+                    const group = groupOf(conv);
+                    const heading = group === lastGroup ? '' : `<div class="conversation-group">${group}</div>`;
+                    lastGroup = group;
+                    const title = this.escapeHtml(conv.title || 'Untitled conversation');
+                    return `${heading}
                     <div class="conversation-item ${conv.id === this.currentConversationId ? 'active' : ''}"
-                         data-conv-id="${conv.id}">
+                         data-conv-id="${conv.id}" tabindex="0" title="${new Date(conv.timestamp).toLocaleDateString()}">
                         <div class="flex items-center gap-2">
-                            <div class="conversation-title truncate flex-1">${this.escapeHtml(conv.title || 'Untitled conversation')}</div>
-                            ${conv.pinned ? '<span class="conversation-pin-badge">Pinned</span>' : ''}
-                            <button type="button" class="delete-conversation-btn"
-                                    data-conv-id="${conv.id}" aria-label="Delete conversation">Delete</button>
+                            <div class="conversation-title truncate flex-1">${title}</div>
+                            <button type="button" class="conversation-more" aria-label="Chat options" aria-haspopup="menu">&#8943;</button>
                         </div>
-                        <div class="conversation-date">${new Date(conv.timestamp).toLocaleDateString()}</div>
-                    </div>
-                `).join('');
+                    </div>`;
+                }).join('');
 
                 // Add click handlers
                 list.querySelectorAll('.conversation-item').forEach(item => {
                     item.addEventListener('click', () => this.loadConversation(item.dataset.convId));
-                });
-                list.querySelectorAll('.delete-conversation-btn').forEach(button => {
-                    button.addEventListener('click', event => {
+                    item.addEventListener('keydown', event => {
+                        if (event.key === 'Enter' && event.target === item) this.loadConversation(item.dataset.convId);
+                    });
+                    const more = item.querySelector('.conversation-more');
+                    more.addEventListener('click', event => {
                         event.stopPropagation();
-                        const convId = button.dataset.convId;
-                        if (confirm('Delete this conversation and its workspace?')) this.deleteConversation(convId);
+                        const rect = more.getBoundingClientRect();
+                        window.ChatMenu?.openMenu(item.dataset.convId, { x: rect.left, y: rect.bottom + 4 });
                     });
                 });
             },
@@ -14034,7 +14046,7 @@ Please provide a detailed, well-structured response that directly addresses this
             -webkit-backdrop-filter: blur(16px);
         }
         /* Sidebar glass */
-        .sidebar, [class*="sidebar"], section.w-72, section.w-80 {
+        .sidebar, section.w-72, section.w-80 {
             background: rgba(5, 5, 12, 0.7) !important;
         }
 
