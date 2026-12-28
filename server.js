@@ -2243,7 +2243,7 @@ async function handleChatProxy(req, res) {
             let earlyStreamStarted = false;
             const estimatedTokensEst = estimateMessagesTokens(messages);
             const ctxMax = getCtxLimit(requestedModel);
-            const willCondense = shouldCondense(estimatedTokensEst, messages.length, ctxMax);
+            const willCondense = shouldCondense(estimatedTokensEst, ctxMax) && condenseSplit(messages, ctxMax) > 0;
 
             if (stream && !isImageGenMode && willCondense) {
                 // Start SSE early so client sees condensing animation
@@ -3274,10 +3274,18 @@ function getCtxLimit(modelKey) {
     return AVAILABLE_MODELS[modelKey]?.ctxLimit || 8192;
 }
 
-// Over the hard limit always condenses; otherwise wait for a real conversation, so a
-// short chat with one big paste doesn't get its history summarized away.
-function shouldCondense(estTokens, messageCount, limit) {
-    return estTokens >= limit || (estTokens >= limit * CONDENSE_RATIO && messageCount >= MIN_MESSAGES_TO_CONDENSE);
+// Condense only when the chat is about to overflow. The other 20% is room for the
+// system prompt, tool definitions and the reply, which the estimate doesn't count.
+function shouldCondense(estTokens, limit) {
+    return estTokens >= limit * 0.8;
+}
+
+// Index of the first message sent verbatim: the newest ones that fit in 40% of the window.
+function condenseSplit(messages, limit) {
+    let start = messages.length - 1;
+    while (start > 0 && estimateMessagesTokens(messages.slice(start - 1)) <= limit * 0.4) start--;
+    while (start < messages.length - 1 && messages[start].role !== 'user') start++;
+    return start;
 }
 
 // Agent loops grow on tool output, not chat turns, so message count is the wrong gate there.
@@ -3296,92 +3304,60 @@ function compactAgentHistory(history, systemContent, limit) {
     }
     return changed;
 }
-async function condenseContext(messages, sessionId, modelId = 'minimax') {
-    // Count approximate tokens (rough estimate: 4 chars per token)
-    const estimatedTokens = estimateMessagesTokens(messages);
-    const modelLimit = getCtxLimit(modelId);
+// Summaries are reused and extended across turns. The client always keeps the full history.
+const summaryCache = new Map();
+const SUMMARY_CHUNK_CHARS = 60000;
 
-    const overHardLimit = estimatedTokens >= modelLimit;
-    if (!shouldCondense(estimatedTokens, messages.length, modelLimit)) {
+async function summarize(text) {
+    const response = await callNvidiaAPI(TEXT_MODEL, [{ role: 'user', content: text }],
+        'You are a summarization assistant. Keep facts, decisions, names, numbers and open tasks. Be brief.');
+    if (response.statusCode >= 400) throw new Error(`HTTP ${response.statusCode}`);
+    const summary = JSON.parse(response.body).choices?.[0]?.message?.content;
+    if (!summary) throw new Error('empty summary');
+    return summary;
+}
+
+async function condenseContext(messages, sessionId, modelId = 'minimax') {
+    const estimatedTokens = estimateMessagesTokens(messages);
+    const limit = getCtxLimit(modelId);
+    const start = shouldCondense(estimatedTokens, limit) ? condenseSplit(messages, limit) : 0;
+    const systemMsgs = messages.filter(m => m.role === 'system');
+    const older = messages.slice(0, start).filter(m => m.role !== 'system');
+    if (!older.length) {
         return { condensed: false, messages, estimatedTokens: Math.round(estimatedTokens) };
     }
-    if (overHardLimit) {
-        console.warn(`[Condense] OVER HARD LIMIT: ${Math.round(estimatedTokens)} > ${modelLimit} — force condensing`);
-    }
 
-    console.log('[Condense] Context at', Math.round(estimatedTokens), 'tokens, condensing...');
+    const lines = stripImagesForCondensing(older).map(m =>
+        `${m.role}: ${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`);
+    const hash = count => crypto.createHash('sha256').update(JSON.stringify(lines.slice(0, count))).digest('hex');
+    const key = `${sessionId}:${hash(1)}`;
+    const cached = summaryCache.get(key);
+    const reuse = cached && cached.count <= lines.length && cached.hash === hash(cached.count) ? cached : null;
 
-    // Strip base64 image data from history before condensing — images are huge
-    // and can't be summarized anyway. Replace with a placeholder note.
-    // Keep system messages, first user message, and last 4 exchanges (8 messages)
-    const systemMsgs = messages.filter(m => m.role === 'system');
-    const firstUser = messages.find(m => m.role === 'user');
-    const latestImageUser = messages.slice().reverse()
-        .find(message => message.role === 'user' && messagesContainImage([message]));
-    const firstUserForContext = firstUser && firstUser !== latestImageUser
-        ? stripImagesForCondensing([firstUser])[0]
-        : firstUser;
-    const recentExchanges = recentMessagesPreservingLatestImage(messages, KEEP_RECENT);
-
-    // Get memories for this session
-    const memories = getSessionMemories(sessionId);
-    const memoryContext = memories.length > 0
-        ? `\n[LONG-TERM MEMORIES - key facts to remember]:\n${memories.slice(-5).map(m => `- ${m.content}`).join('\n')}`
-        : '';
-
-    // Create summary request for the middle messages
-    const middleMessages = messages.slice(systemMsgs.length + 1, -KEEP_RECENT).map(msg => {
-        if (!Array.isArray(msg.content)) return msg;
-        const content = msg.content.map(part => part.type === 'image_url'
-            ? { type: 'text', text: '[Image was attached here]' }
-            : part);
-        return { ...msg, content };
-    });
-    if (middleMessages.length > 0) {
-        const historyText = middleMessages
-            .map(m => `${m.role}: ${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`)
-            .join('\n');
-        const summaryPrompt = `Summarize this conversation history concisely, preserving key facts, decisions, and context:\n\n${historyText.substring(0, 60000)}`;
-
-        try {
-            const summary = await callNvidiaAPI(TEXT_MODEL, [
-                { role: 'user', content: summaryPrompt }
-            ], 'You are a summarization assistant. Create a brief, factual summary.');
-
-            if (summary.statusCode < 400) {
-                const jsonData = JSON.parse(summary.body);
-                const summaryText = jsonData.choices?.[0]?.message?.content || '[Context summarized]';
-
-                const condensedMessages = [
-                    ...systemMsgs,
-                    {
-                        role: 'system',
-                        content: `[Earlier conversation summarized]: ${summaryText}${memoryContext}`
-                    },
-                    ...(firstUserForContext ? [firstUserForContext] : []),
-                    ...recentExchanges
-                ];
-
-                return {
-                    condensed: true,
-                    messages: condensedMessages,
-                    summary: summaryText
-                };
-            }
-        } catch (e) {
-            console.error('[Condense] Summary failed:', e.message);
+    let summary = reuse?.summary || '';
+    let note;
+    try {
+        const fresh = lines.slice(reuse?.count || 0).join('\n');
+        for (let at = 0; at < fresh.length; at += SUMMARY_CHUNK_CHARS) {
+            summary = await summarize(`Summary so far:\n${summary || '(none)'}\n\nUpdate it with this next part of the conversation:\n${fresh.slice(at, at + SUMMARY_CHUNK_CHARS)}`);
         }
+        if (summaryCache.size >= 100) summaryCache.delete(summaryCache.keys().next().value);
+        summaryCache.set(key, { count: lines.length, hash: hash(lines.length), summary });
+        note = `[Earlier conversation summarized]: ${summary}`;
+    } catch (e) {
+        console.error('[Condense] Summary failed:', e.message);
+        summary = 'Summarizing failed, so older messages were left out of this reply only. Your saved chat is unchanged.';
+        note = '[Earlier messages could not be summarized and are not included. Say so if you need them.]';
     }
 
-    // Fallback: just keep recent messages
     return {
         condensed: true,
         messages: [
             ...systemMsgs,
-            { role: 'system', content: `[Earlier context omitted for length]${memoryContext}` },
-            ...(firstUserForContext ? [firstUserForContext] : []),
-            ...recentExchanges
-        ]
+            { role: 'system', content: note },
+            ...recentMessagesPreservingLatestImage(messages, messages.length - start)
+        ],
+        summary
     };
 }
 
