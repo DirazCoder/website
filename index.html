@@ -32,6 +32,7 @@
     <script src="design.js"></script>
     <script src="plugins.js"></script>
     <script src="weather-cards.js"></script>
+    <script src="cards.js"></script>
     <link rel="stylesheet" href="shell.css">
     <link rel="stylesheet" href="search.css">
     <link rel="stylesheet" href="library.css">
@@ -42,6 +43,7 @@
     <link rel="stylesheet" href="plugins.css">
     <link rel="stylesheet" href="vendor/leaflet.css">
     <link rel="stylesheet" href="weather-cards.css">
+    <link rel="stylesheet" href="cards.css">
 <script>
 const MATHJAX_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js';
 const MATH_SOURCE_PATTERN = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?!\$)(?:\\.|[^\\$\n])+(?<!\\)\$(?!\$)/;
@@ -10161,6 +10163,10 @@ const VizBlocks = (() => {
                     }
                     if (language === 'weathercard' || language === 'mapcard') {
                         codeBlocks.push(InfoCards.placeholder(language, code));
+                        return PH('CB', codeBlocks.length - 1);
+                    }
+                    if (typeof Cards !== 'undefined' && Cards.FENCEABLE.includes(language)) {
+                        codeBlocks.push(Cards.placeholder(language, code));
                         return PH('CB', codeBlocks.length - 1);
                     }
                     const displayLang = language.charAt(0).toUpperCase() + language.slice(1);

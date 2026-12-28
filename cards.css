@@ -1,0 +1,67 @@
+/* Chat cards: recipe, quiz, flashcards, product, link preview, translation, draft. */
+
+.card-stepper { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.card-step-btn {
+    min-width: 30px; padding: 5px 10px; border-radius: 8px; cursor: pointer;
+    background: rgba(148, 163, 184, 0.12); border: 1px solid rgba(148, 163, 184, 0.3);
+    font: 500 13px/1 var(--app-font, system-ui); color: var(--app-text-2, #e2e8f0);
+}
+.card-step-btn:hover { background: rgba(148, 163, 184, 0.2); }
+.card-step-count { font: 500 12px/1 var(--app-font, system-ui); color: var(--app-muted, #94a3b8); }
+
+.card-ingredients { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+.card-ingredient { font: 400 12px/1.5 var(--app-font, system-ui); color: var(--app-text-2, #e2e8f0); }
+.card-steps { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+.card-step-text { font: 400 12px/1.5 var(--app-font, system-ui); color: var(--app-muted, #94a3b8); }
+.card-timers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.card-timer-btn {
+    padding: 6px 12px; border-radius: 999px; cursor: pointer;
+    background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.4);
+    font: 500 12px/1 var(--app-font, system-ui); color: #93c5fd;
+}
+.card-timer-btn.running { background: rgba(34, 197, 94, 0.15); border-color: rgba(34, 197, 94, 0.5); color: #86efac; }
+.card-timer-btn.done { background: rgba(34, 197, 94, 0.25); color: #4ade80; }
+
+.card-quiz-count { font: 400 11px/1.4 var(--app-font, system-ui); color: var(--app-muted, #94a3b8); margin-bottom: 4px; }
+.card-quiz-q { font: 500 14px/1.4 var(--app-font, system-ui); color: var(--app-text, #f1f5f9); margin-bottom: 8px; }
+.card-quiz-option {
+    display: block; width: 100%; text-align: left; margin-bottom: 5px; padding: 8px 12px;
+    border-radius: 8px; cursor: pointer; background: rgba(148, 163, 184, 0.08);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    font: 400 13px/1.4 var(--app-font, system-ui); color: var(--app-text-2, #e2e8f0);
+}
+.card-quiz-option:hover { background: rgba(148, 163, 184, 0.16); }
+.card-quiz-option.correct { background: rgba(34, 197, 94, 0.2); border-color: rgba(34, 197, 94, 0.6); color: #4ade80; }
+.card-quiz-option.wrong { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.6); color: #fca5a5; }
+.card-quiz-option.dim { opacity: 0.5; }
+.card-quiz-score { font: 600 14px/1.4 var(--app-font, system-ui); color: #4ade80; margin: 8px 0; }
+
+.card-flip {
+    width: 100%; min-height: 90px; padding: 18px 14px; margin: 6px 0;
+    border-radius: 10px; cursor: pointer; text-align: center;
+    background: rgba(148, 163, 184, 0.08); border: 1px solid rgba(148, 163, 184, 0.25);
+    font: 500 14px/1.5 var(--app-font, system-ui); color: var(--app-text-2, #e2e8f0);
+}
+.card-flip.flipped { background: rgba(59, 130, 246, 0.12); border-color: rgba(59, 130, 246, 0.45); color: #93c5fd; }
+.card-flip + .card-stepper { justify-content: center; }
+
+.card-product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.card-product { padding: 10px 12px; border-radius: 10px; background: rgba(148, 163, 184, 0.08); border: 1px solid rgba(148, 163, 184, 0.2); }
+.card-product-name { font: 600 13px/1.3 var(--app-font, system-ui); color: var(--app-text-2, #e2e8f0); margin-bottom: 4px; }
+.card-product-price { font: 600 13px/1.3 var(--app-font, system-ui); color: #4ade80; margin-bottom: 4px; }
+.card-product-note { font: 400 11px/1.4 var(--app-font, system-ui); color: var(--app-muted, #94a3b8); }
+.card-product-link { display: inline-block; margin-top: 6px; font: 500 11px/1.3 var(--app-font, system-ui); color: #93c5fd; text-decoration: none; }
+.card-product-link:hover { text-decoration: underline; }
+
+.card-link-preview { display: block; padding: 12px; border-radius: 10px; text-decoration: none;
+    background: rgba(148, 163, 184, 0.08); border: 1px solid rgba(148, 163, 184, 0.2); }
+.card-link-preview:hover { background: rgba(148, 163, 184, 0.14); }
+.card-link-preview .card-product-note { word-break: break-all; }
+
+.card-translate-src { font: 400 12px/1.5 var(--app-font, system-ui); color: var(--app-muted, #94a3b8);
+    padding: 8px 10px; border-left: 2px solid rgba(148, 163, 184, 0.35); margin: 6px 0; white-space: pre-wrap; }
+.card-translate-out { font: 400 13px/1.5 var(--app-font, system-ui); color: var(--app-text-2, #e2e8f0);
+    padding: 8px 10px; border-left: 2px solid rgba(59, 130, 246, 0.55); margin: 6px 0; white-space: pre-wrap; }
+
+.card-draft-body { font: 400 13px/1.6 var(--app-font, system-ui); color: var(--app-text-2, #e2e8f0);
+    padding: 10px 12px; border-radius: 8px; background: rgba(148, 163, 184, 0.08); margin: 6px 0; white-space: pre-wrap; }

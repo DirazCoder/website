@@ -29,6 +29,7 @@ const PluginsCore = require('./plugins-core');
 const ImagesCore = require('./images-core');
 const WeatherCore = require('./weather-core');
 const SportsCore = require('./sports-core');
+const CardsCore = require('./cards-core');
 
 const PORT = process.env.PORT || 3000;
 const APP_DATA_DIR = path.join(
@@ -515,6 +516,22 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
             case 'weather': {
                 return await WeatherCore.weather({ place: String(args.place || '').slice(0, 80), days: Math.min(7, Math.max(1, Number(args.days) || 3)) });
             }
+            case 'make_card': {
+                const raw = args.card && typeof args.card === 'object' ? args.card : null;
+                if (!raw) return { error: 'make_card needs a card object with a type field.' };
+                // Link previews can enrich from the real page (needs internet).
+                if (raw.type === 'linkpreview' && raw.fetch === true && safeHttpUrlFor(raw.url)) {
+                    const preview = await CardsCore.fetchLinkPreview({ url: raw.url });
+                    if (!preview.error) {
+                        raw.title = raw.title || preview.title;
+                        raw.description = raw.description || preview.description;
+                        raw.image = raw.image || preview.image;
+                    }
+                }
+                const normalized = CardsCore.normalizeCard(raw);
+                if (normalized.error) return normalized;
+                return { card: normalized, markdown: CardsCore.cardMarkdown(normalized) };
+            }
             case 'sports_scores': {
                 return await SportsCore.scoresForDay({ date: String(args.date || ''), sport: String(args.sport || 'Soccer') });
             }
@@ -718,6 +735,7 @@ const AGENT_TOOLS = [
     { type:'function', function:{ name:'image_search', description:'Search free-to-use images (Openverse, falling back to Wikimedia Commons). Returns up to 8 images with title, image URL, source page, creator and license, plus ready-to-use markdown. Include the images in your reply with that markdown so the user sees them, always keep the source link, and say who made each image.', parameters:{ type:'object', properties:{ query:{type:'string'}, count:{type:'integer', description:'How many images (1-8, default 8)'} }, required:['query'] } } },
     { type:'function', function:{ name:'weather', description:'Current weather and a forecast for a place (Open-Meteo). Returns the place, current conditions, daily forecast and ready-to-use markdown including a weather card block — paste that markdown into your reply exactly so the user sees the card, and keep the attribution.', parameters:{ type:'object', properties:{ place:{type:'string'}, days:{type:'integer', description:'Forecast days (1-7, default 3)'} }, required:['place'] } } },
     { type:'function', function:{ name:'places', description:'Search for a place by name (Open-Meteo geocoding). Returns matches with coordinates, timezone and population, plus ready-to-use markdown including a map card — paste the markdown into your reply exactly so the user sees the map, and keep the attribution.', parameters:{ type:'object', properties:{ query:{type:'string'} }, required:['query'] } } },
+    { type:'function', function:{ name:'make_card', description:'Validate and build a rich chat card: recipe (adjustable servings and timers), quiz (multiple choice with scoring), flashcards (flip cards), product (pick/carousel/comparison — NEVER invent prices or links: only include a price or link that came from a tool result, a file, or the user; otherwise omit them and the card shows "not provided"), linkpreview (call with url and fetch:true to read the real page title/description), translation, or draft (email/text with a copy button). Pass the card object with a type field (recipe, quiz, flashcards, product, linkpreview, translation, draft). Returns ready markdown with a fenced card block — paste it into your reply exactly so the user sees the interactive card. If it errors, fix the data or answer in plain text instead.', parameters:{ type:'object', properties:{ card:{type:'object', description:'The card object with a type field'} }, required:['card'] } } },
     { type:'function', function:{ name:'sports_scores', description:'Sports scores for a date (TheSportsDB, free API). Returns matches with real scores or "not started" and ready-to-use markdown - paste it into your reply and keep the attribution. NEVER invent or guess scores; if this tool errors or returns nothing, say you could not get the data.', parameters:{ type:'object', properties:{ date:{type:'string', description:'YYYY-MM-DD'}, sport:{type:'string', description:'One of: Soccer, Basketball, Ice Hockey, American Football, Baseball, Motorsport, Fighting, Tennis, Rugby, Golf'} }, required:['date'] } } },
     { type:'function', function:{ name:'sports_standings', description:'League standings table (TheSportsDB, free API). Returns the current table with ready-to-use markdown - paste it into your reply and keep the attribution. NEVER invent standings; if this tool errors, say you could not get the data.', parameters:{ type:'object', properties:{ league:{type:'string', description:'League name, e.g. "English Premier League"'}, season:{type:'string', description:'Optional, e.g. 2026-2027 for soccer or 2026 for US sports'}, sport:{type:'string'}, country:{type:'string', description:'Optional, narrows the league search, e.g. England'} }, required:['league'] } }},
     { type:'function', function:{ name:'web_fetch', description:'Fetch a vetted public HTTP(S) page. Local/private/loopback targets are blocked.', parameters:{ type:'object', properties:{ url:{type:'string'}, max_chars:{type:'integer'} }, required:['url'] } } },
@@ -767,6 +785,11 @@ const needsInternet = name => ONLINE_TOOLS.has(name) || String(name).startsWith(
 function getPlugins() {
     try { return PluginsCore.normalizePlugins(store.getSetting('aether-plugins')); }
     catch { return []; }
+}
+
+function safeHttpUrlFor(value) {
+    const url = String(value ?? '').trim();
+    return /^https:\/\/[^\s"'<>]+$/.test(url) ? url : null;
 }
 
 function pluginBlocklist() {
