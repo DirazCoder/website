@@ -1,0 +1,85 @@
+/* Weather + map cards (```weathercard / ```mapcard in chat). */
+
+.info-card-block {
+    margin: 10px 0;
+    padding: 14px 16px;
+    background: var(--app-surface-2, #111827);
+    border: 1px solid var(--app-border-input, rgba(148, 163, 184, 0.25));
+    border-radius: 10px;
+    max-width: 560px;
+}
+
+.info-card-status {
+    font: 400 12px/1.5 var(--app-font, system-ui);
+    color: var(--app-muted, #94a3b8);
+}
+
+.info-card-place {
+    font: 600 14px/1.3 var(--app-font, system-ui);
+    color: var(--app-text-2, #e2e8f0);
+    margin-bottom: 6px;
+}
+
+.info-card-current { display: flex; align-items: baseline; gap: 10px; }
+
+.info-card-temp {
+    font: 600 26px/1 var(--app-font, system-ui);
+    color: var(--app-text, #f1f5f9);
+}
+
+.info-card-desc {
+    font: 400 13px/1.3 var(--app-font, system-ui);
+    color: var(--app-muted, #94a3b8);
+}
+
+.info-card-meta {
+    margin-top: 4px;
+    font: 400 12px/1.4 var(--app-font, system-ui);
+    color: var(--app-muted, #94a3b8);
+}
+
+.info-card-days {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.info-card-day {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 74px;
+    padding: 8px 10px;
+    background: rgba(148, 163, 184, 0.08);
+    border-radius: 8px;
+    font: 400 11px/1.3 var(--app-font, system-ui);
+    color: var(--app-muted, #94a3b8);
+}
+
+.info-card-day span:first-child { color: var(--app-text-2, #e2e8f0); }
+
+.info-card-day-desc {
+    font: 400 10px/1.2 var(--app-font, system-ui);
+    color: var(--app-muted, #94a3b8);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 120px;
+}
+
+.info-card-map {
+    height: 240px;
+    margin-top: 8px;
+    border-radius: 8px;
+    overflow: hidden;
+    z-index: 0;
+}
+
+.info-card-map .leaflet-container { height: 100%; width: 100%; background: #1a1f2b; }
+
+.info-card-attribution {
+    margin-top: 8px;
+    font: 400 10px/1.4 var(--app-font, system-ui);
+    color: var(--app-muted, #94a3b8);
+}

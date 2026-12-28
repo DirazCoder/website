@@ -31,6 +31,7 @@
     <script src="screenshot.js"></script>
     <script src="design.js"></script>
     <script src="plugins.js"></script>
+    <script src="weather-cards.js"></script>
     <link rel="stylesheet" href="shell.css">
     <link rel="stylesheet" href="search.css">
     <link rel="stylesheet" href="library.css">
@@ -39,6 +40,8 @@
     <link rel="stylesheet" href="upload.css">
     <link rel="stylesheet" href="design.css">
     <link rel="stylesheet" href="plugins.css">
+    <link rel="stylesheet" href="vendor/leaflet.css">
+    <link rel="stylesheet" href="weather-cards.css">
 <script>
 const MATHJAX_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js';
 const MATH_SOURCE_PATTERN = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?!\$)(?:\\.|[^\\$\n])+(?<!\\)\$(?!\$)/;
@@ -10154,6 +10157,10 @@ const VizBlocks = (() => {
                     const language = (lang.trim() || 'text').toLowerCase();
                     if (typeof VizBlocks !== 'undefined' && VizBlocks.enabled && (language === 'chart' || language === 'mermaid')) {
                         codeBlocks.push(VizBlocks.placeholder(language, code));
+                        return PH('CB', codeBlocks.length - 1);
+                    }
+                    if (language === 'weathercard' || language === 'mapcard') {
+                        codeBlocks.push(InfoCards.placeholder(language, code));
                         return PH('CB', codeBlocks.length - 1);
                     }
                     const displayLang = language.charAt(0).toUpperCase() + language.slice(1);
