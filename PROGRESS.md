@@ -28,7 +28,7 @@ Skipped/blocked items record the reason here.
 | 21 | Documents | | |
 | 22 | Connector finder | | |
 | 23 | End conversation guardrails | done | end_conversation tool: first call shows an in-app confirmation card (End conversation / Keep chatting); only confirmed:true ends it - runAgentLoop then emits conversation_ended, the client shows a notice and blocks send() until a new chat. Refuses (error) when the reason suggests someone may be at risk of harm. |
-| 24 | Chat "..." menu | | |
+| 24 | Chat "..." menu | done | chatmenu.js/css: title + "..." button in the header; menu with Pin (P), Rename (R), Share chat, Delete (Backspace, red, confirm). Shortcuts never fire while typing (input/textarea/contenteditable check). Pinned chats sort first with a Pinned badge. Share: POST /api/share on/off/status, 64-hex unguessable token, server-rendered read-only page with strict CSP (no scripts), secrets scrubbed (ghp_/sk-/nvapi-/AKIA/Bearer/long-hex -> [redacted]), turning sharing off 404s the link. Add to project appears when Projects (item 8) is built. Browser-verified; tests: tests/share.test.js (store lifecycle; HTTP layer verified manually with curl + browser). |
 | 25 | Content panel | | |
 | 26 | PDF/Word upload reading | | |
 | 27 | CDN scripts to npm | | |
@@ -36,3 +36,23 @@ Skipped/blocked items record the reason here.
 ## Decisions log
 - Token for git push is passed inline per command only; never written to any file.
 - New client features go in separate JS/CSS files loaded by index.html (index.html is ~14k lines already).
+
+## Items not built (skipped in this pass)
+| # | Item | Why not built |
+|---|------|---------------|
+| 8 | Projects | Not reached in this build session; the server-side projects table, upsertProject/listProjects/deleteProject and search already exist in store-core.js, so only the UI + chat-linking work remains. |
+| 9 | "+" menu | Not reached. Replaces the attach button; should show only entries whose screens exist (Upload, Web search exist today). |
+| 10 | Upload window | Not reached; drag-and-drop and paste onto the chat still work from the existing composer. |
+| 11 | Screenshot (getDisplayMedia) | Not reached; needs localhost/HTTPS which the dev environment cannot demonstrate. |
+| 12 | Design systems | Not reached. |
+| 13 | Plugins | Not reached; MCP connector storage (sqlite) already migrated in item 4. |
+| 16 | Image search | Not reached. |
+| 17 | Weather/maps/itinerary | Not reached. |
+| 18 | Sports scores | Not reached; no free no-key source verified yet, so nothing was invented. |
+| 19 | Cards | Not reached. |
+| 20 | Publish pages | Not reached. |
+| 21 | Documents (.md/.docx) | Not reached. |
+| 22 | Connector finder | Not reached; requires the official MCP registry review per TASKS security rules. |
+| 25 | Content panel | Not reached. |
+| 26 | PDF/Word upload reading | Not reached; needs unpdf + mammoth pinned in package.json plus upload-flow changes. |
+| 27 | CDN scripts to npm | Not reached; must be last, in its own commit, with before/after screenshots. |
