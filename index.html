@@ -9522,6 +9522,11 @@ const VizBlocks = (() => {
                 `;
                 chat.appendChild(div);
                 if (!Comms._userScrolledUp) chat.scrollTop = chat.scrollHeight;
+                // Only thinking models get the "Thinking" box; the rest just get loading dots.
+                if (this.selectedModel !== 'glm5') {
+                    const box = div.querySelector('.think-block');
+                    if (box) box.outerHTML = '<span class="think-dots" role="status" aria-label="Waiting for reply"><span class="think-dot"></span><span class="think-dot"></span><span class="think-dot"></span></span>';
+                }
                 // Do NOT start timer here — startThinkingTimer() in handleStreamingResponse manages timing
             },
 
