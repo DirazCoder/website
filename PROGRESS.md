@@ -1,0 +1,38 @@
+# PROGRESS.md
+
+Build log. One commit per item. Each item is tested (`npm test`) before commit.
+Skipped/blocked items record the reason here.
+
+| # | Item | Status | Notes |
+|---|------|--------|-------|
+| 1 | DESIGN.md + shared CSS variables | done | Tokens `--app-*` added to `:root` in index.html; Settings rules refactored to use them (same computed values). `tests/design-tokens.test.js` keeps DESIGN.md in sync. |
+| 2 | Real spawn_agent | | |
+| 3 | Fix Permission denied on write_file files | | |
+| 4 | Server data layer (chats/projects/artifacts/settings) | | |
+| 5 | Sidebar | | |
+| 6 | Global search Ctrl+Shift+K | | |
+| 7 | Your library | | |
+| 8 | Projects | | |
+| 9 | "+" menu in message box | | |
+| 10 | Upload window | | |
+| 11 | Screenshot capture | | |
+| 12 | Design systems | | |
+| 13 | Plugins | | |
+| 14 | Memory tool | | |
+| 15 | Past chat search | | |
+| 16 | Image search | | |
+| 17 | Weather, places, maps, itinerary | | |
+| 18 | Sports scores and standings | | |
+| 19 | Rich cards | | |
+| 20 | Publish pages | | |
+| 21 | Documents | | |
+| 22 | Connector finder | | |
+| 23 | End conversation guardrails | | |
+| 24 | Chat "..." menu | | |
+| 25 | Content panel | | |
+| 26 | PDF/Word upload reading | | |
+| 27 | CDN scripts to npm | | |
+
+## Decisions log
+- Token for git push is passed inline per command only; never written to any file.
+- New client features go in separate JS/CSS files loaded by index.html (index.html is ~14k lines already).
