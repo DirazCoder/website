@@ -2970,7 +2970,13 @@ const VizBlocks = (() => {
         .profile-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 72px; padding: 12px 0; border-bottom: 1px solid #333; font-size: 14px; }
         #profile-name, #profile-work { width: min(100%, 280px); padding: 10px 12px; color: #eee; border: 1px solid #454545; border-radius: 10px; background: #2c2c2c; }
         #profile-greet { width: 20px; height: 20px; accent-color: #3b82f6; }
-        #profile-avatar { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #2e9e7e; color: #fff; font-size: 20px; }
+        #profile-avatar { position: relative; display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; background: #2e9e7e center / cover; color: #fff; font-size: 22px; cursor: pointer; }
+        #profile-avatar:hover::after, #profile-avatar:focus-visible::after { content: "✎"; position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.55); }
+        #avatar-menu { position: fixed; inset: auto; margin: 0; width: 220px; padding: 6px; color: #eee; background: #303030; border: 1px solid #454545; border-radius: 12px; }
+        #avatar-menu > button { display: block; width: 100%; padding: 10px 12px; color: inherit; background: transparent; border: 0; border-radius: 8px; text-align: left; }
+        #avatar-menu > button:hover { background: #3d3d3d; }
+        #avatar-choices:not([hidden]) { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 8px 6px 4px; }
+        #avatar-choices button { width: 40px; height: 40px; padding: 0; color: #fff; font-size: 20px; border: 0; border-radius: 50%; }
         #system [data-panel][hidden] { display: none !important; }
         @media (max-width: 640px) {
             .settings-body { flex-direction: column; }
@@ -3881,7 +3887,13 @@ const VizBlocks = (() => {
                 <div class="profile-panel" data-panel="profile">
                     <div class="profile-row">
                         <span>Profile picture</span>
-                        <span id="profile-avatar" aria-hidden="true">?</span>
+                        <button type="button" id="profile-avatar" aria-label="Change profile picture" popovertarget="avatar-menu"></button>
+                        <div id="avatar-menu" popover>
+                            <button type="button" id="avatar-upload">Upload photo</button>
+                            <button type="button" id="avatar-choose" aria-expanded="false">Choose an avatar</button>
+                            <div id="avatar-choices" hidden></div>
+                        </div>
+                        <input type="file" id="avatar-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
                     </div>
                     <label class="profile-row">What should I call you?
                         <input type="text" id="profile-name" maxlength="80" autocomplete="nickname">
@@ -4626,7 +4638,8 @@ const VizBlocks = (() => {
         // PROFILE (stored in this browser only)
         // ============================================
         const Profile = {
-            data: { name: '', work: '', greet: true },
+            data: { name: '', work: '', greet: true, photo: '', preset: null },
+            presets: [['🦊', '#c2410c'], ['🐙', '#7e22ce'], ['🤖', '#475569'], ['👾', '#4338ca'], ['🐸', '#15803d'], ['🚀', '#0369a1'], ['🔥', '#b91c1c']],
 
             init() {
                 try {
@@ -4641,18 +4654,89 @@ const VizBlocks = (() => {
                 work.value = this.data.work;
                 greet.checked = this.data.greet;
                 const save = () => {
-                    this.data = { name: name.value.trim(), work: work.value, greet: greet.checked };
-                    try {
-                        localStorage.setItem('aether-profile', JSON.stringify(this.data));
-                    } catch (error) {
-                        console.warn('[Profile] Could not save profile:', error);
-                    }
-                    this.render();
+                    this.update({ name: name.value.trim(), work: work.value, greet: greet.checked });
                 };
                 name.addEventListener('input', save);
                 work.addEventListener('change', save);
                 greet.addEventListener('change', save);
+                this.initAvatarMenu();
                 this.render();
+            },
+
+            update(changes) {
+                Object.assign(this.data, changes);
+                try {
+                    localStorage.setItem('aether-profile', JSON.stringify(this.data));
+                } catch (error) {
+                    console.warn('[Profile] Could not save profile:', error);
+                    Comms.showToast('Could not save your profile in this browser.', 'error');
+                }
+                this.render();
+            },
+
+            initAvatarMenu() {
+                const button = document.getElementById('profile-avatar');
+                const menu = document.getElementById('avatar-menu');
+                const choose = document.getElementById('avatar-choose');
+                const choices = document.getElementById('avatar-choices');
+                const file = document.getElementById('avatar-file');
+                const place = () => {
+                    const rect = button.getBoundingClientRect();
+                    menu.style.top = `${rect.bottom + 8}px`;
+                    menu.style.left = `${Math.max(8, rect.right - 220)}px`;
+                };
+                menu.addEventListener('beforetoggle', (event) => {
+                    if (event.newState !== 'open') return;
+                    choices.hidden = true;
+                    choose.setAttribute('aria-expanded', 'false');
+                    place();
+                });
+                choose.addEventListener('click', () => {
+                    choices.hidden = !choices.hidden;
+                    choose.setAttribute('aria-expanded', String(!choices.hidden));
+                });
+                // null means "back to my initial".
+                [null, ...this.presets.keys()].forEach(index => {
+                    const option = document.createElement('button');
+                    option.type = 'button';
+                    option.textContent = index === null ? 'Aa' : this.presets[index][0];
+                    option.style.background = index === null ? '#2e9e7e' : this.presets[index][1];
+                    option.setAttribute('aria-label', index === null ? 'Use my initial' : `Avatar ${this.presets[index][0]}`);
+                    option.addEventListener('click', () => {
+                        this.update({ preset: index, photo: '' });
+                        menu.hidePopover();
+                    });
+                    choices.appendChild(option);
+                });
+                document.getElementById('avatar-upload').addEventListener('click', () => {
+                    menu.hidePopover();
+                    file.click();
+                });
+                file.addEventListener('change', async () => {
+                    const picked = file.files[0];
+                    file.value = ''; // lets the same file be picked again
+                    if (!picked) return;
+                    try {
+                        this.update({ photo: await this.shrink(picked), preset: null });
+                    } catch (error) {
+                        console.warn('[Profile] Could not read photo:', error);
+                        Comms.showToast('Could not read that image. Try a PNG or JPEG.', 'error');
+                    }
+                });
+            },
+
+            // Center-crops to a 128px square so the photo fits comfortably in localStorage.
+            async shrink(file) {
+                const image = await createImageBitmap(file);
+                const side = Math.min(image.width, image.height);
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 128;
+                const context = canvas.getContext('2d');
+                context.fillStyle = '#222'; // JPEG has no transparency
+                context.fillRect(0, 0, 128, 128);
+                context.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 128, 128);
+                image.close();
+                return canvas.toDataURL('image/jpeg', 0.85);
             },
 
             fields() {
@@ -4661,7 +4745,13 @@ const VizBlocks = (() => {
 
             render() {
                 // Array.from keeps an emoji initial in one piece.
-                document.getElementById('profile-avatar').textContent = (Array.from(this.data.name)[0] || '?').toUpperCase();
+                const avatar = document.getElementById('profile-avatar');
+                const { photo } = this.data;
+                const preset = this.presets[this.data.preset];
+                const hasPhoto = typeof photo === 'string' && photo.startsWith('data:image/jpeg;base64,');
+                avatar.style.backgroundImage = hasPhoto ? `url("${photo}")` : '';
+                avatar.style.backgroundColor = preset ? preset[1] : '';
+                avatar.textContent = hasPhoto ? '' : preset ? preset[0] : (Array.from(this.data.name)[0] || '?').toUpperCase();
                 const line = document.querySelector('#welcome-message .message-content, #welcome-message .font-mono');
                 if (!line) return;
                 line.dataset.original ??= line.textContent.trim();
