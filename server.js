@@ -365,7 +365,7 @@ function scanSkills() {
     return registry;
 }
 
-async function executeTool(name, args, workspaceId, signal, conversationId = workspaceId, taskState = normalizeTaskState(), offline = false, noFiles = false, subAgentOptions = null) {
+async function executeTool(name, args, workspaceId, signal, conversationId = workspaceId, taskState = normalizeTaskState(), offline = false, noFiles = false, subAgentOptions = null, sessionId = 'default') {
     try {
         args = args || {};
         const required = getAvailableAgentTools().find(t => t.function.name === name)?.function.parameters.required || [];
@@ -579,6 +579,73 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
                         : `Sub-agent stopped early (${result.status}).`)
                 };
             }
+            case 'memory_save': {
+                const content = sanitizeMemoryText(String(args.content || ''));
+                if (!content.trim()) return { error: 'Memory content must be non-empty.' };
+                const tags = Array.isArray(args.tags) ? args.tags.slice(0, 10).map(t => String(t).slice(0, 50)) : [];
+                const memories = getSessionMemories(sessionId);
+                const memory = { id: 'mem-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8), content, timestamp: Date.now(), auto: false, tags };
+                memories.push(memory);
+                if (memories.length > 100) memories.shift();
+                saveMemoriesToFile();
+                return { success: true, id: memory.id, memory_count: memories.length };
+            }
+            case 'memory_search': {
+                const query = String(args.query || '').trim().toLocaleLowerCase();
+                if (!query) return { error: 'Query must be non-empty.' };
+                const limit = Math.min(20, Math.max(1, Number(args.limit) || 8));
+                const matches = getSessionMemories(sessionId)
+                    .filter(memory => String(memory.content || '').toLocaleLowerCase().includes(query))
+                    .slice(-limit)
+                    .map(memory => ({ id: memory.id, content: memory.content, tags: memory.tags || [], saved: new Date(Number(memory.timestamp) || 0).toISOString().slice(0, 10) }));
+                return { query: args.query, matches, total: matches.length };
+            }
+            case 'memory_update': {
+                const memories = getSessionMemories(sessionId);
+                const memory = memories.find(entry => entry.id === args.id);
+                if (!memory) return { error: `No memory with id ${args.id}. Use memory_search to find ids.` };
+                const content = sanitizeMemoryText(String(args.content || ''));
+                if (!content.trim()) return { error: 'New content must be non-empty.' };
+                memory.content = content;
+                memory.timestamp = Date.now();
+                saveMemoriesToFile();
+                return { success: true, id: memory.id };
+            }
+            case 'memory_delete': {
+                const memories = getSessionMemories(sessionId);
+                const index = memories.findIndex(entry => entry.id === args.id);
+                if (index < 0) return { error: `No memory with id ${args.id}. Use memory_search to find ids.` };
+                memories.splice(index, 1);
+                saveMemoriesToFile();
+                return { success: true, deleted: args.id };
+            }
+            case 'search_past_chats': {
+                const query = String(args.query || '').trim();
+                if (!query) return { error: 'Query must be non-empty.' };
+                const limit = Math.min(10, Math.max(1, Number(args.limit) || 5));
+                const results = store.searchChats(query, { limit }).map(hit => {
+                    const chat = store.getChat(hit.id);
+                    return {
+                        title: String(hit.title || chat?.title || 'Untitled'),
+                        updated: new Date(Number(hit.updated_at) || Number(chat?.timestamp) || 0).toISOString().slice(0, 10),
+                        snippet: hit.snippet
+                    };
+                });
+                return { query, results, total: results.length };
+            }
+            case 'end_conversation': {
+                const reason = String(args.reason || '').trim().slice(0, 500);
+                if (!reason) return { error: 'A reason is required.' };
+                // Never end when someone may be at risk of harm.
+                if (/suicid|self.?harm|kill (myself|me)|at risk|emergency|crisis|being abused|in danger/i.test(reason)
+                    && !/repeated abuse/i.test(reason)) {
+                    return { error: 'Do not end the conversation: someone may be at risk of harm. Keep helping the user and point them to local emergency services.' };
+                }
+                if (args.confirmed === true) return { end_conversation: true, reason };
+                return { ask_user: true, id: randomUUID(),
+                    question: `End this conversation? Reason: ${reason}`,
+                    options: ['End conversation', 'Keep chatting'], allow_free_text: false };
+            }
             case 'load_skill': {
                 const name = String(args.name || '').replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 80);
                 const registry = scanSkills();
@@ -613,6 +680,12 @@ const AGENT_TOOLS = [
     { type:'function', function:{ name:'screenshot_page', description:'Capture a public HTTP(S) page if Chromium is available in the guest.', parameters:{ type:'object', properties:{ url:{type:'string'}, output_path:{type:'string'} }, required:['url'] } } },
     { type:'function', function:{ name:'ask_user', description:'Ask the user a focused clarification question and optionally offer choices.', parameters:{ type:'object', properties:{ question:{type:'string'}, options:{type:'array',items:{type:'string'},maxItems:4}, allow_free_text:{type:'boolean'} }, required:['question'] } } },
     { type:'function', function:{ name:'spawn_agent', description:'Run a bounded sub-agent with its own model loop on a focused task, sharing this workspace. It cannot ask the user questions or spawn further sub-agents; it runs at most 8 steps or 3 minutes and returns a written summary. Use for parallelizable research or verification work.', parameters:{ type:'object', properties:{ task:{type:'string',description:'Complete, self-contained instructions for the sub-agent'}, name:{type:'string',description:'Short display name'} }, required:['task'] } } },
+    { type:'function', function:{ name:'memory_save', description:'Save a durable fact about the user to long-term memory (the Settings memory panel). Use for explicit "remember this" requests and stable preferences.', parameters:{ type:'object', properties:{ content:{type:'string',description:'The fact to remember, one short sentence'}, tags:{type:'array',items:{type:'string'},maxItems:10} }, required:['content'] } } },
+    { type:'function', function:{ name:'memory_search', description:'Search long-term memories for a keyword. Use before re-asking the user something you may already know.', parameters:{ type:'object', properties:{ query:{type:'string'}, limit:{type:'integer'} }, required:['query'] } } },
+    { type:'function', function:{ name:'memory_update', description:'Update the text of one saved memory by id.', parameters:{ type:'object', properties:{ id:{type:'string'}, content:{type:'string'} }, required:['id','content'] } } },
+    { type:'function', function:{ name:'memory_delete', description:'Delete one saved memory by id.', parameters:{ type:'object', properties:{ id:{type:'string'} }, required:['id'] } } },
+    { type:'function', function:{ name:'search_past_chats', description:"Search this browser's saved past chats for a keyword; returns titles, dates and text snippets. Use for \"what did we decide about X?\" questions.", parameters:{ type:'object', properties:{ query:{type:'string'}, limit:{type:'integer'} }, required:['query'] } } },
+    { type:'function', function:{ name:'end_conversation', description:'End this conversation. Use ONLY when the user explicitly asks to end it, or after repeated abuse. First call without confirmed to show the user a confirmation card; call again with confirmed=true only after they confirm. NEVER use this when the user may be at risk of harm - keep helping and point to local emergency services instead.', parameters:{ type:'object', properties:{ reason:{type:'string',description:'Short user-facing reason'}, confirmed:{type:'boolean',description:'true only after the user confirmed'} }, required:['reason'] } } },
     { type:'function', function:{ name:'load_skill', description:'Load a Markdown skill instruction pack by name.', parameters:{ type:'object', properties:{ name:{type:'string'} }, required:['name'] } } }
 ];
 
@@ -622,7 +695,8 @@ const AGENT_TOOLS = [
 const PROGRESS_NOTE_TOOLS = new Set([
     'read_file', 'write_file', 'append_file', 'edit_file', 'list_files', 'delete_file',
     'run_command', 'present_files', 'grep', 'glob', 'web_search', 'web_fetch',
-    'view_image', 'screenshot_page', 'load_skill', 'spawn_agent'
+    'view_image', 'screenshot_page', 'load_skill', 'spawn_agent',
+    'memory_save', 'memory_search', 'memory_update', 'memory_delete', 'search_past_chats', 'end_conversation'
 ]);
 for (const tool of AGENT_TOOLS) {
     if (!PROGRESS_NOTE_TOOLS.has(tool.function.name)) continue;
@@ -926,7 +1000,7 @@ function getAgentApiErrorDetail(body) {
     return typeof message === 'string' ? message.replace(/\s+/g, ' ').slice(0, 240) : '';
 }
 
-async function runAgentLoop(res, modelId, messages, systemContent, requestedModel, workspaceId, thinkingEnabled, signal, conversationId = workspaceId, taskState = normalizeTaskState(), temperature = null, offline = false, noFiles = false) {
+async function runAgentLoop(res, modelId, messages, systemContent, requestedModel, workspaceId, thinkingEnabled, signal, conversationId = workspaceId, taskState = normalizeTaskState(), temperature = null, offline = false, noFiles = false, sessionId = 'default') {
     const blocked = name => (offline && needsInternet(name)) || (noFiles && FILE_TOOLS.has(name));
     const history = [...messages];
     const MAX_AGENT_STEPS = 40;
@@ -1088,7 +1162,7 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             } else {
                 result = blocked(toolName)
                     ? { error: 'That tool is turned off in Settings.' }
-                    : argError ? { error: argError } : await executeTool(toolName, toolArgs, workspaceId, signal, conversationId, taskState, offline, noFiles, subAgentOptions);
+                    : argError ? { error: argError } : await executeTool(toolName, toolArgs, workspaceId, signal, conversationId, taskState, offline, noFiles, subAgentOptions, sessionId);
             }
             if (toolName === 'task_create' || toolName === 'task_update') {
                 if (!result || typeof result !== 'object') result = { message: String(result || '') };
@@ -1097,10 +1171,14 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             }
             if (clientGone(res)) return 'Client disconnected.';
             res.write(`data: ${JSON.stringify({type:'tool_result',id:call.id,batch_id:toolBatchId,tool:toolName,result})}\n\n`);
-            if (toolName === 'ask_user' && result?.ask_user) {
+            if (result?.ask_user) {   // ask_user tool, or the end-conversation confirmation card
                 res.write(`data: ${JSON.stringify({ type: 'ask_user', id: result.id, question: result.question,
                     options: result.options, allow_free_text: result.allow_free_text })}\n\n`);
                 return '';
+            }
+            if (result?.end_conversation) {
+                res.write(`data: ${JSON.stringify({ type: 'conversation_ended', reason: result.reason })}\n\n`);
+                return `This conversation was ended. Reason: ${result.reason}`;
             }
             const resultForHistory = result && typeof result === 'object' && Object.hasOwn(result, 'line_diff')
                 ? Object.fromEntries(Object.entries(result).filter(([key]) => key !== 'line_diff'))
@@ -1828,7 +1906,7 @@ async function handleChatProxy(req, res) {
     req.on('end', async () => {
         try {
             const requestData = JSON.parse(body);
-            const { messages = [], web_search = false, stream = false, run_id: runId, session_id: _sid, workspace_id: workspaceId = 'default', conversation_id: conversationId = workspaceId, workspace_rollback_to: workspaceRollbackTo = null, workspace_attachment_reconcile: workspaceAttachmentReconcile = null, custom_prompt = '', user_name: userName = '', user_work: userWork = '', internet_access: internetAccess = true, file_tools: fileTools = true, model: requestedModel = DEFAULT_MODEL, thinking_enabled = true, enable_charts = true, temperature: rawTemperature, artifact_context: artifactContext = '' } = requestData;
+            const { messages = [], web_search = false, stream = false, run_id: runId, session_id: _sid, workspace_id: workspaceId = 'default', conversation_id: conversationId = workspaceId, workspace_rollback_to: workspaceRollbackTo = null, workspace_attachment_reconcile: workspaceAttachmentReconcile = null, custom_prompt = '', user_name: userName = '', user_work: userWork = '', internet_access: internetAccess = true, file_tools: fileTools = true, model: requestedModel = DEFAULT_MODEL, thinking_enabled = true, enable_charts = true, temperature: rawTemperature, artifact_context: artifactContext = '' } = requestData; const sessionId = String(_sid || 'default');
             const taskState = normalizeTaskState(requestData.task_state);
             if (typeof artifactContext !== 'string' || artifactContext.length > 16000) {
                 res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -2155,7 +2233,7 @@ const systemContent = (useToolCalling
                         await sandbox.checkpointWorkspace(workspaceId, String(lastUserMessage.id), { signal: res.signal });
                         if (clientGone(res)) return;
                         try {
-                            finalText = await runAgentLoop(res, modelId, processedMessages, systemContent, requestedModel, workspaceId, effectiveThinking, res.signal, conversationId, taskState, effectiveTemperature, internetAccess === false, fileTools === false);
+                            finalText = await runAgentLoop(res, modelId, processedMessages, systemContent, requestedModel, workspaceId, effectiveThinking, res.signal, conversationId, taskState, effectiveTemperature, internetAccess === false, fileTools === false, sessionId);
                         } finally {
                             if (!clientGone(res) && stopInProgressTasks(taskState)) {
                                 res.write(`data: ${JSON.stringify({ type: 'task_state', task_state: taskState })}\n\n`);
@@ -4366,7 +4444,7 @@ async function shutdownServer(signal) {
 process.on('SIGINT', () => shutdownServer('SIGINT'));
 process.on('SIGTERM', () => shutdownServer('SIGTERM'));
 
-server.listen(PORT, () => {
+if (require.main === module) server.listen(PORT, () => {
     // Load persisted data on startup (sqlite store; legacy JSON files are
     // imported once with a backup, never deleted).
     store.initialize(APP_DATA_DIR);
@@ -4392,6 +4470,8 @@ server.listen(PORT, () => {
 });
 
 server._testInternals = {
+    executeTool,
+    store,
     normalizeTaskState,
     formatTaskList,
     createTask,

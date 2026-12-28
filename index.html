@@ -5233,6 +5233,7 @@ const VizBlocks = (() => {
                     this._detachActiveResponse();
                     this.clearChat();
                     this.currentConversationId = null;
+                    this.conversationEnded = false;
                     this.workspaceId = this.createWorkspaceId();
                     this._persistActiveConversation();
                     sidebar.classList.add('-translate-x-full');
@@ -7010,6 +7011,7 @@ const VizBlocks = (() => {
                 }
 
                 this._detachActiveResponse();
+                this.conversationEnded = false;
 
                 this.currentConversationId = convId;
                 this._persistActiveConversation();
@@ -7163,6 +7165,7 @@ const VizBlocks = (() => {
                     }
                 } else {
                     this.currentConversationId = null;
+                    this.conversationEnded = false;
                     this.workspaceId = this.createWorkspaceId();
                     this.history = [];
                     this.pendingInlineComments = [];
@@ -9253,6 +9256,10 @@ const VizBlocks = (() => {
             },
 
             async send() {
+                if (this.conversationEnded) {
+                    this.showToast('This conversation was ended. Start a new chat to continue.', 'error');
+                    return;
+                }
                 const input = document.getElementById('chat-input');
                 const editedPastedText = this.pendingFiles.find(file =>
                     file.id === this._editingPastedTextId && file.pastedText
@@ -11002,6 +11009,9 @@ Please provide a detailed, well-structured response that directly addresses this
                                     }
                                 } else if (json.type === 'ask_user') {
                                     this._renderAskUserCard(messageDiv, json);
+                                } else if (json.type === 'conversation_ended') {
+                                    this.conversationEnded = true;
+                                    this.showToast('Conversation ended: ' + String(json.reason || '').slice(0, 140));
                                 } else if (json.type === 'subagent_event') {
                                     if (json.event?.type === 'tool_call' || json.event?.type === 'started' || json.event?.type === 'done') {
                                         const event = json.event;

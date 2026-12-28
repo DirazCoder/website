@@ -18,8 +18,8 @@ Skipped/blocked items record the reason here.
 | 11 | Screenshot capture | | |
 | 12 | Design systems | | |
 | 13 | Plugins | | |
-| 14 | Memory tool | | |
-| 15 | Past chat search | | |
+| 14 | Memory tools | done | Agent tools memory_save / memory_search / memory_update / memory_delete writing the same store the Settings memory panel reads (same session id), so a fact saved in one chat is found in a new chat. Works with both switches off (local). Tests: tests/agent-tools.test.js (live server module required directly). |
+| 15 | Past chat search | done | search_past_chats agent tool: FTS5 across all saved chats, returns title + ISO date + snippet; verified against a seeded chat. Local-only, works offline. |
 | 16 | Image search | | |
 | 17 | Weather, places, maps, itinerary | | |
 | 18 | Sports scores and standings | | |
@@ -27,7 +27,7 @@ Skipped/blocked items record the reason here.
 | 20 | Publish pages | | |
 | 21 | Documents | | |
 | 22 | Connector finder | | |
-| 23 | End conversation guardrails | | |
+| 23 | End conversation guardrails | done | end_conversation tool: first call shows an in-app confirmation card (End conversation / Keep chatting); only confirmed:true ends it - runAgentLoop then emits conversation_ended, the client shows a notice and blocks send() until a new chat. Refuses (error) when the reason suggests someone may be at risk of harm. |
 | 24 | Chat "..." menu | | |
 | 25 | Content panel | | |
 | 26 | PDF/Word upload reading | | |
