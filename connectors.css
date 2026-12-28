@@ -1,0 +1,40 @@
+/* Connector finder: search the MCP registry, suggest, add with a click. */
+
+.connectors-backdrop {
+    position: fixed; inset: 0; z-index: 850;
+    background: rgba(0, 0, 0, 0.65);
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.connectors-dialog {
+    width: min(760px, 100%); height: min(640px, 100%);
+    display: flex; flex-direction: column;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius-lg);
+    overflow: hidden;
+}
+.connectors-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 20px; border-bottom: 1px solid var(--app-border-soft);
+}
+.connectors-bar h2 { font: 600 18px/1.2 var(--app-font); color: var(--app-text); }
+.connectors-toolbar { padding: 12px 20px; border-bottom: 1px solid var(--app-border-soft); }
+.connectors-toolbar input {
+    width: 100%; padding: 8px 12px; background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input); border-radius: var(--app-radius-md);
+    font: 400 13px/1.2 var(--app-font); color: var(--app-text-2);
+}
+.connectors-content { flex: 1; min-height: 0; overflow-y: auto; padding: 14px clamp(14px, 3vw, 28px); }
+.connectors-status { padding: 28px 16px; text-align: center; font: 400 13px/1.6 var(--app-font); color: var(--app-muted); }
+.connector-row { padding: 12px 14px; margin-bottom: 8px; background: var(--app-surface-2); border: 1px solid var(--app-border-soft); border-radius: var(--app-radius-md); }
+.connector-title { font: 600 13px/1.3 var(--app-font); color: var(--app-text-2); margin-bottom: 4px; word-break: break-word; }
+.connector-desc { font: 400 12px/1.5 var(--app-font); color: var(--app-muted); margin-bottom: 8px; }
+.connector-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.connector-badge {
+    font: 400 10px/1.2 ui-monospace, monospace; color: #93c5fd;
+    background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3);
+    padding: 3px 8px; border-radius: 999px; word-break: break-all;
+}
+.connector-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.connectors-attribution { padding: 10px 20px; border-top: 1px solid var(--app-border-soft); font: 400 10px/1.4 var(--app-font); color: var(--app-muted); }
+@media (max-width: 640px) { .connectors-dialog { height: 100dvh; border-radius: 0; } }

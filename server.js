@@ -4787,6 +4787,61 @@ const server = http.createServer((req, res) => {
         return;
     }
 
+    if (pathname === '/api/connectors/search' && req.method === 'GET') {
+        // Connector finder: search the official MCP community registry and
+        // SUGGEST matches. Nothing is added or connected here — the client
+        // only adds a server config after an explicit click.
+        const url = new URL(req.url, 'http://localhost');
+        const query = String(url.searchParams.get('q') || '').replace(/[^\w\s.:-]/g, ' ').trim().slice(0, 100);
+        if (!query) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Connector search needs a query.' }));
+            return;
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+        fetch(`https://registry.modelcontextprotocol.io/v0/servers?search=${encodeURIComponent(query)}&limit=20`, {
+            signal: controller.signal,
+            headers: { 'Accept': 'application/json' }
+        }).then(registryResponse => {
+            if (!registryResponse.ok) throw new Error(`Registry HTTP ${registryResponse.status}`);
+            return registryResponse.json();
+        }).then(data => {
+            clearTimeout(timer);
+            const results = (Array.isArray(data?.servers) ? data.servers : []).slice(0, 20).map(entry => {
+                const server = entry?.server || {};
+                const remotes = (Array.isArray(server.remotes) ? server.remotes : [])
+                    .map(remote => typeof remote?.url === 'string' && /^https:\/\//.test(remote.url) ? remote.url : null)
+                    .filter(Boolean).slice(0, 2);
+                const packages = (Array.isArray(server.packages) ? server.packages : []).slice(0, 3).map(pkg => {
+                    const registryType = String(pkg?.registry || '').toLowerCase();
+                    const identifier = String(pkg?.identifier || pkg?.name || '').slice(0, 160);
+                    const version = String(pkg?.version || '').slice(0, 40);
+                    const command = registryType.includes('pypi') ? 'uvx' : 'npx';
+                    if (!identifier || !version) return null;
+                    return { registry: registryType || 'unknown', identifier, version,
+                        run: `${command} ${identifier}@${version}` };
+                }).filter(Boolean);
+                return {
+                    name: String(server.name || '').slice(0, 160),
+                    title: String(server.title || server.name || '').replace(/[<>]/g, '').slice(0, 160),
+                    description: String(server.description || '').replace(/[<>]/g, '').slice(0, 400),
+                    websiteUrl: typeof server.websiteUrl === 'string' && /^https:\/\//.test(server.websiteUrl)
+                        ? server.websiteUrl.slice(0, 300) : null,
+                    remotes,
+                    packages
+                };
+            }).filter(result => result.name && (result.remotes.length || result.packages.length || result.description));
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ query, results, attribution: 'MCP Community Registry (registry.modelcontextprotocol.io)' }));
+        }).catch(error => {
+            clearTimeout(timer);
+            res.writeHead(502, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: `Registry search failed: ${error.message}` }));
+        });
+        return;
+    }
+
     if (pathname === '/api/plugins') {
         if (req.method === 'GET') {
             res.writeHead(200, { 'Content-Type': 'application/json' });
