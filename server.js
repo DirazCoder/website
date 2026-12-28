@@ -596,6 +596,10 @@ for (const tool of AGENT_TOOLS) {
     parameters.required = ['progress_note', ...(parameters.required || [])];
 }
 
+// The guest VM's network is open and shared, so "offline" has to withhold anything that runs commands.
+const ONLINE_TOOLS = new Set(['run_command', 'web_search', 'web_fetch', 'screenshot_page', 'spawn_agent']);
+const needsInternet = name => ONLINE_TOOLS.has(name) || String(name).startsWith('mcp_');
+
 function getAvailableAgentTools() {
     const connectedTools = [...mcpConnections.values()]
         .filter(connection => connection.status === 'connected')
@@ -956,7 +960,7 @@ function getAgentApiErrorDetail(body) {
     return typeof message === 'string' ? message.replace(/\s+/g, ' ').slice(0, 240) : '';
 }
 
-async function runAgentLoop(res, modelId, messages, systemContent, requestedModel, workspaceId, thinkingEnabled, signal, conversationId = workspaceId, taskState = normalizeTaskState(), temperature = null) {
+async function runAgentLoop(res, modelId, messages, systemContent, requestedModel, workspaceId, thinkingEnabled, signal, conversationId = workspaceId, taskState = normalizeTaskState(), temperature = null, offline = false) {
     const history = [...messages];
     const MAX_AGENT_STEPS = 40;
     let agentSteps = 0;
@@ -990,7 +994,7 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             presence_penalty: modelDef?.presencePenalty,
             seed: modelDef?.seed,
             stream: false,
-            tools: getAvailableAgentTools(), tool_choice: 'auto'
+            tools: getAvailableAgentTools().filter(tool => !offline || !needsInternet(tool.function.name)), tool_choice: 'auto'
         };
 
         const payload = JSON.stringify(payloadObj);
@@ -1104,7 +1108,9 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             if (batchHasAskUser && toolName !== 'ask_user') {
                 result = { ok: true, note: 'Skipped: ask_user ends the turn.' };
             } else {
-                result = argError ? { error: argError } : await executeTool(toolName, toolArgs, workspaceId, signal, conversationId, taskState);
+                result = offline && needsInternet(toolName)
+                    ? { error: 'Internet access is turned off in Settings.' }
+                    : argError ? { error: argError } : await executeTool(toolName, toolArgs, workspaceId, signal, conversationId, taskState);
             }
             if (toolName === 'task_create' || toolName === 'task_update') {
                 if (!result || typeof result !== 'object') result = { message: String(result || '') };
@@ -1786,7 +1792,7 @@ async function handleChatProxy(req, res) {
     req.on('end', async () => {
         try {
             const requestData = JSON.parse(body);
-            const { messages = [], web_search = false, stream = false, run_id: runId, session_id: _sid, workspace_id: workspaceId = 'default', conversation_id: conversationId = workspaceId, workspace_rollback_to: workspaceRollbackTo = null, workspace_attachment_reconcile: workspaceAttachmentReconcile = null, custom_prompt = '', user_name: userName = '', user_work: userWork = '', model: requestedModel = DEFAULT_MODEL, thinking_enabled = true, enable_charts = true, temperature: rawTemperature, artifact_context: artifactContext = '' } = requestData;
+            const { messages = [], web_search = false, stream = false, run_id: runId, session_id: _sid, workspace_id: workspaceId = 'default', conversation_id: conversationId = workspaceId, workspace_rollback_to: workspaceRollbackTo = null, workspace_attachment_reconcile: workspaceAttachmentReconcile = null, custom_prompt = '', user_name: userName = '', user_work: userWork = '', internet_access: internetAccess = true, model: requestedModel = DEFAULT_MODEL, thinking_enabled = true, enable_charts = true, temperature: rawTemperature, artifact_context: artifactContext = '' } = requestData;
             const taskState = normalizeTaskState(requestData.task_state);
             if (typeof artifactContext !== 'string' || artifactContext.length > 16000) {
                 res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -1961,7 +1967,7 @@ async function handleChatProxy(req, res) {
             const skipSearchPatterns = /^(hi|hello|hey|thanks|thank you|ok|okay|sure|yes|no|lol|haha|cool|nice|great|awesome|bye|good morning|good night|what do you think|can you|please|help me|i want|i need|explain|tell me about|how do i|how to|write|create|make|build|code|generate|fix|debug|review|summarise|summarize|translate|convert|format|edit|improve|analyse|analyze|compare|list|give me|show me)[\s!?,.]*/i;
             const explicitSearchWords = /\b(search|look up|find|google|latest|current|recent|today|news|price|score|weather|trending|who is|what is.*\?|when did|where is|which.*\?|live|now|real.?time)\b/i;
             const factualNeedsSearch = /\b(\d{4}|vs\.?|versus|stock|crypto|bitcoin|election|released?|launched?|announced?|update)\b/i;
-            const shouldSearch = web_search && !hasImages && !isImageGenRequest && messages.length > 0 && (() => {
+            const shouldSearch = internetAccess !== false && web_search && !hasImages && !isImageGenRequest && messages.length > 0 && (() => {
                 if (!searchQueryText || searchQueryText.length < 4) return false;
                 // Always search if explicitly requested
                 if (explicitSearchWords.test(searchQueryText)) return true;
@@ -2122,7 +2128,7 @@ const useToolCalling = stream && !isImageGenMode;
 const systemContent = (useToolCalling
     ? baseSystemContent + HTML_PREVIEW_PROMPT + AGENT_PROMPT + TASK_LIST_PROMPT + formatTaskList(taskState) + '\n</task_list>' + (enable_charts === false ? '' : CHART_PROMPT)
                 : baseSystemContent + HTML_PREVIEW_PROMPT + NO_TOOLS_PROMPT + (enable_charts === false ? '' : CHART_PROMPT))
-                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + (artifactContext ? `\n\n${artifactContext}` : '');
+                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands, web tools and connectors are unavailable.' : '') + (artifactContext ? `\n\n${artifactContext}` : '');
 
             // ── Step 6: Handle streaming vs non-streaming ────────────────────
             const cacheInfo = trackPromptCache(session_id, systemContent);
@@ -2158,7 +2164,7 @@ const systemContent = (useToolCalling
                         await sandbox.checkpointWorkspace(workspaceId, String(lastUserMessage.id), { signal: res.signal });
                         if (clientGone(res)) return;
                         try {
-                            finalText = await runAgentLoop(res, modelId, processedMessages, systemContent, requestedModel, workspaceId, effectiveThinking, res.signal, conversationId, taskState, effectiveTemperature);
+                            finalText = await runAgentLoop(res, modelId, processedMessages, systemContent, requestedModel, workspaceId, effectiveThinking, res.signal, conversationId, taskState, effectiveTemperature, internetAccess === false);
                         } finally {
                             if (!clientGone(res) && stopInProgressTasks(taskState)) {
                                 res.write(`data: ${JSON.stringify({ type: 'task_state', task_state: taskState })}\n\n`);
