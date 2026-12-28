@@ -329,7 +329,11 @@ async function readProcessOutput(stream, limit) {
     return Buffer.concat(chunks).toString('utf8');
 }
 
-async function run(command, timeoutMs, workspaceId, signal, stdin) {
+// A fresh network namespace has no route out. no_new_privs stops sudo from climbing back into
+// the real one. If any step is unsupported the command fails, so it never runs online by accident.
+const OFFLINE_ARGS = ['-n', 'su', 'user', '-s', '/bin/sh', '-c', 'exec setpriv --nnp sh -c "$0"'];
+
+async function run(command, timeoutMs, workspaceId, signal, stdin, offline) {
     if (signal?.aborted) return { stdout: '', stderr: '', exit_code: null, error: 'Command cancelled by user.', cancelled: true };
     let runtime;
     try {
@@ -342,10 +346,13 @@ async function run(command, timeoutMs, workspaceId, signal, stdin) {
         const cwd = await ensureWorkspace(runtime.vm, workspaceId);
         const timeoutSignal = AbortSignal.timeout(timeoutMs);
         const spawnSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
-        const process = await runtime.vm.spawn('sh', ['-c', String(command)], {
+        const [file, args] = offline
+            ? ['unshare', [...OFFLINE_ARGS, String(command)]]
+            : ['sh', ['-c', String(command)]];
+        const process = await runtime.vm.spawn(file, args, {
             pty: false,
             cwd,
-            user: 'user',
+            user: offline ? 'root' : 'user',
             signal: spawnSignal
         });
         let terminationCause = null;
@@ -452,7 +459,7 @@ async function run(command, timeoutMs, workspaceId, signal, stdin) {
     }
 }
 
-function runCommand(command, { timeoutMs = 120000, workspaceId = 'default', signal, stdin } = {}) {
+function runCommand(command, { timeoutMs = 120000, workspaceId = 'default', signal, stdin, offline = false } = {}) {
     if (stdin !== undefined && typeof stdin !== 'string') {
         return Promise.reject(new Error('Command stdin must be a string'));
     }
@@ -462,7 +469,7 @@ function runCommand(command, { timeoutMs = 120000, workspaceId = 'default', sign
     if (signal?.aborted) {
         return Promise.resolve({ stdout: '', stderr: '', exit_code: null, error: 'Command cancelled by user.', cancelled: true });
     }
-    return enqueue(workspaceId, async () => run(command, timeoutMs, workspaceId, signal, stdin));
+    return enqueue(workspaceId, async () => run(command, timeoutMs, workspaceId, signal, stdin, offline));
 }
 
 function execArgs(command, args = [], options = {}) {

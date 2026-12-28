@@ -3935,7 +3935,8 @@ const VizBlocks = (() => {
                     <label class="profile-row">Scroll to the bottom on send<input type="checkbox" id="look-scroll"></label>
                 </div>
                 <div class="settings-panel" data-panel="model" hidden>
-                    <label class="profile-row">Internet access for the AI (off also disables commands and connectors)<input type="checkbox" id="internet-toggle" checked></label>
+                    <label class="profile-row">Create and edit files (off also disables commands)<input type="checkbox" id="files-toggle" checked></label>
+                    <label class="profile-row">Internet access for the AI (commands still run, offline)<input type="checkbox" id="internet-toggle" checked></label>
                     <div class="glass-panel">
                         <label for="model-selector" class="mb-2 block text-sm font-medium">AI model</label>
                         <select id="model-selector" aria-describedby="model-info-badge">
@@ -4616,19 +4617,21 @@ const VizBlocks = (() => {
             el: null,
 
             init() {
-                const internet = document.getElementById('internet-toggle');
-                try {
-                    internet.checked = localStorage.getItem('aether-internet') !== 'off';
-                } catch (error) {
-                    console.warn('[Settings] Could not load internet setting:', error);
-                }
-                internet.addEventListener('change', () => {
+                for (const [id, key] of [['internet-toggle', 'aether-internet'], ['files-toggle', 'aether-files']]) {
+                    const toggle = document.getElementById(id);
                     try {
-                        localStorage.setItem('aether-internet', internet.checked ? 'on' : 'off');
+                        toggle.checked = localStorage.getItem(key) !== 'off';
                     } catch (error) {
-                        console.warn('[Settings] Could not save internet setting:', error);
+                        console.warn('[Settings] Could not load', key, error);
                     }
-                });
+                    toggle.addEventListener('change', () => {
+                        try {
+                            localStorage.setItem(key, toggle.checked ? 'on' : 'off');
+                        } catch (error) {
+                            console.warn('[Settings] Could not save', key, error);
+                        }
+                    });
+                }
                 this.el = document.getElementById('system');
                 document.getElementById('settings-close').addEventListener('click', () => this.close());
                 // Hand the shared popup back to <body> so it still works with settings closed.
@@ -4773,7 +4776,7 @@ const VizBlocks = (() => {
             },
 
             fields() {
-                return { internet_access: document.getElementById('internet-toggle').checked, user_name: this.data.name || undefined, user_work: this.data.work || undefined };
+                return { file_tools: document.getElementById('files-toggle').checked, internet_access: document.getElementById('internet-toggle').checked, user_name: this.data.name || undefined, user_work: this.data.work || undefined };
             },
 
             render() {

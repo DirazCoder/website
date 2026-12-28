@@ -362,7 +362,7 @@ function scanSkills() {
     return registry;
 }
 
-async function executeTool(name, args, workspaceId, signal, conversationId = workspaceId, taskState = normalizeTaskState()) {
+async function executeTool(name, args, workspaceId, signal, conversationId = workspaceId, taskState = normalizeTaskState(), offline = false) {
     try {
         args = args || {};
         const required = getAvailableAgentTools().find(t => t.function.name === name)?.function.parameters.required || [];
@@ -461,7 +461,7 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
                 };
             }
             case 'run_command': {
-                const r = await sandbox.runCommand(args.command, { timeoutMs: 120000, workspaceId, signal, stdin: args.stdin });
+                const r = await sandbox.runCommand(args.command, { offline, timeoutMs: 120000, workspaceId, signal, stdin: args.stdin });
                 if (r.error) return { error: r.error };
                 return { stdout:(r.stdout||'').substring(0,4000), stderr:(r.stderr||'').substring(0,1000), exit_code:r.exit_code };
             }
@@ -596,8 +596,10 @@ for (const tool of AGENT_TOOLS) {
     parameters.required = ['progress_note', ...(parameters.required || [])];
 }
 
-// The guest VM's network is open and shared, so "offline" has to withhold anything that runs commands.
-const ONLINE_TOOLS = new Set(['run_command', 'web_search', 'web_fetch', 'screenshot_page', 'spawn_agent']);
+// Offline, run_command still works but gets no network. Sub-agents are withheld because they don't inherit that.
+// Commands can write files, so turning file tools off has to withhold them too.
+const FILE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'delete_file', 'present_files', 'run_command', 'spawn_agent']);
+const ONLINE_TOOLS = new Set(['web_search', 'web_fetch', 'screenshot_page', 'spawn_agent']);
 const needsInternet = name => ONLINE_TOOLS.has(name) || String(name).startsWith('mcp_');
 
 function getAvailableAgentTools() {
@@ -960,7 +962,8 @@ function getAgentApiErrorDetail(body) {
     return typeof message === 'string' ? message.replace(/\s+/g, ' ').slice(0, 240) : '';
 }
 
-async function runAgentLoop(res, modelId, messages, systemContent, requestedModel, workspaceId, thinkingEnabled, signal, conversationId = workspaceId, taskState = normalizeTaskState(), temperature = null, offline = false) {
+async function runAgentLoop(res, modelId, messages, systemContent, requestedModel, workspaceId, thinkingEnabled, signal, conversationId = workspaceId, taskState = normalizeTaskState(), temperature = null, offline = false, noFiles = false) {
+    const blocked = name => (offline && needsInternet(name)) || (noFiles && FILE_TOOLS.has(name));
     const history = [...messages];
     const MAX_AGENT_STEPS = 40;
     let agentSteps = 0;
@@ -994,7 +997,7 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             presence_penalty: modelDef?.presencePenalty,
             seed: modelDef?.seed,
             stream: false,
-            tools: getAvailableAgentTools().filter(tool => !offline || !needsInternet(tool.function.name)), tool_choice: 'auto'
+            tools: getAvailableAgentTools().filter(tool => !blocked(tool.function.name)), tool_choice: 'auto'
         };
 
         const payload = JSON.stringify(payloadObj);
@@ -1108,9 +1111,9 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             if (batchHasAskUser && toolName !== 'ask_user') {
                 result = { ok: true, note: 'Skipped: ask_user ends the turn.' };
             } else {
-                result = offline && needsInternet(toolName)
-                    ? { error: 'Internet access is turned off in Settings.' }
-                    : argError ? { error: argError } : await executeTool(toolName, toolArgs, workspaceId, signal, conversationId, taskState);
+                result = blocked(toolName)
+                    ? { error: 'That tool is turned off in Settings.' }
+                    : argError ? { error: argError } : await executeTool(toolName, toolArgs, workspaceId, signal, conversationId, taskState, offline);
             }
             if (toolName === 'task_create' || toolName === 'task_update') {
                 if (!result || typeof result !== 'object') result = { message: String(result || '') };
@@ -1792,7 +1795,7 @@ async function handleChatProxy(req, res) {
     req.on('end', async () => {
         try {
             const requestData = JSON.parse(body);
-            const { messages = [], web_search = false, stream = false, run_id: runId, session_id: _sid, workspace_id: workspaceId = 'default', conversation_id: conversationId = workspaceId, workspace_rollback_to: workspaceRollbackTo = null, workspace_attachment_reconcile: workspaceAttachmentReconcile = null, custom_prompt = '', user_name: userName = '', user_work: userWork = '', internet_access: internetAccess = true, model: requestedModel = DEFAULT_MODEL, thinking_enabled = true, enable_charts = true, temperature: rawTemperature, artifact_context: artifactContext = '' } = requestData;
+            const { messages = [], web_search = false, stream = false, run_id: runId, session_id: _sid, workspace_id: workspaceId = 'default', conversation_id: conversationId = workspaceId, workspace_rollback_to: workspaceRollbackTo = null, workspace_attachment_reconcile: workspaceAttachmentReconcile = null, custom_prompt = '', user_name: userName = '', user_work: userWork = '', internet_access: internetAccess = true, file_tools: fileTools = true, model: requestedModel = DEFAULT_MODEL, thinking_enabled = true, enable_charts = true, temperature: rawTemperature, artifact_context: artifactContext = '' } = requestData;
             const taskState = normalizeTaskState(requestData.task_state);
             if (typeof artifactContext !== 'string' || artifactContext.length > 16000) {
                 res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -2128,7 +2131,7 @@ const useToolCalling = stream && !isImageGenMode;
 const systemContent = (useToolCalling
     ? baseSystemContent + HTML_PREVIEW_PROMPT + AGENT_PROMPT + TASK_LIST_PROMPT + formatTaskList(taskState) + '\n</task_list>' + (enable_charts === false ? '' : CHART_PROMPT)
                 : baseSystemContent + HTML_PREVIEW_PROMPT + NO_TOOLS_PROMPT + (enable_charts === false ? '' : CHART_PROMPT))
-                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands, web tools and connectors are unavailable.' : '') + (artifactContext ? `\n\n${artifactContext}` : '');
+                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands run without a network; web tools and connectors are unavailable.' : '') + (fileTools === false ? '\n\nThe user turned off file creation and commands.' : '') + (artifactContext ? `\n\n${artifactContext}` : '');
 
             // ── Step 6: Handle streaming vs non-streaming ────────────────────
             const cacheInfo = trackPromptCache(session_id, systemContent);
@@ -2164,7 +2167,7 @@ const systemContent = (useToolCalling
                         await sandbox.checkpointWorkspace(workspaceId, String(lastUserMessage.id), { signal: res.signal });
                         if (clientGone(res)) return;
                         try {
-                            finalText = await runAgentLoop(res, modelId, processedMessages, systemContent, requestedModel, workspaceId, effectiveThinking, res.signal, conversationId, taskState, effectiveTemperature, internetAccess === false);
+                            finalText = await runAgentLoop(res, modelId, processedMessages, systemContent, requestedModel, workspaceId, effectiveThinking, res.signal, conversationId, taskState, effectiveTemperature, internetAccess === false, fileTools === false);
                         } finally {
                             if (!clientGone(res) && stopInProgressTasks(taskState)) {
                                 res.write(`data: ${JSON.stringify({ type: 'task_state', task_state: taskState })}\n\n`);
