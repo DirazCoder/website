@@ -122,7 +122,7 @@
         let dragStartW = 0;
         resizer.addEventListener('pointerdown', event => {
             event.preventDefault();
-            resizer.setPointerCapture(event.pointerId);
+            try { resizer.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
             dragStartX = event.clientX;
             dragStartW = panelEl.getBoundingClientRect().width;
             document.body.classList.add('ws-resizing');
@@ -133,7 +133,7 @@
             applyWidth(dragStartW + delta);
         });
         resizer.addEventListener('pointerup', event => {
-            resizer.releasePointerCapture(event.pointerId);
+            try { resizer.releasePointerCapture(event.pointerId); } catch { /* already released */ }
             document.body.classList.remove('ws-resizing');
             localStorage.setItem('workspace-width', String(Math.round(panelEl.getBoundingClientRect().width)));
         });
@@ -350,7 +350,7 @@
         const tab = {
             id, container, file: null, editor: null, dirty: false, saving: false,
             loading: true, loadFailed: false, conflict: false, pendingHighlight: null,
-            saveTimer: null, lastSaved: null
+            saveTimer: null, lastSaved: null, instantiating: null
         };
         tabs.set(id, tab);
         renderTabs();
@@ -373,31 +373,40 @@
     }
 
     async function instantiateEditor(tab) {
-        const type = tab.file.type;
-        const container = tab.container;
-        if (!editors.has(type)) {
-            const ok = await loadEditorScript(type);
-            if (!ok) {
-                container.appendChild(projectionNode(tab.file));
-                return;
+        // Never double-mount: two roots in one container orphan the first
+        // editor (its refs die and its renders crash).
+        if (tab.editor || tab.instantiating) return tab.instantiating;
+        const run = (async () => {
+            const type = tab.file.type;
+            const container = tab.container;
+            if (!editors.has(type)) {
+                const ok = await loadEditorScript(type);
+                if (!ok) {
+                    container.appendChild(projectionNode(tab.file));
+                    return;
+                }
             }
-        }
-        const factory = editors.get(type);
-        try {
-            const editor = factory({
-                container,
-                file: tab.file,
-                ctx: makeContext(tab)
-            });
-            tab.editor = editor;
-            if (tab.pendingHighlight) {
-                editor.highlight(tab.pendingHighlight);
-                tab.pendingHighlight = null;
+            const factory = editors.get(type);
+            try {
+                const editor = factory({
+                    container,
+                    file: tab.file,
+                    ctx: makeContext(tab)
+                });
+                tab.editor = editor;
+                if (tab.pendingHighlight) {
+                    editor.highlight(tab.pendingHighlight);
+                    tab.pendingHighlight = null;
+                }
+            } catch (error) {
+                console.error('[Workspace] Editor failed to load:', error);
+                container.appendChild(errorNode(`The editor could not start: ${error.message}. The file is safe.`));
+            } finally {
+                tab.instantiating = null;
             }
-        } catch (error) {
-            console.error('[Workspace] Editor failed to load:', error);
-            container.appendChild(errorNode(`The editor could not start: ${error.message}. The file is safe.`));
-        }
+        })();
+        tab.instantiating = run;
+        return run;
     }
 
     function loadEditorScript(type) {
@@ -657,33 +666,31 @@
 
     async function syncOpenTab(tab, { version, anchors, ops }) {
         if (tab.conflict) return;                       // banner already shown
-        if (!tab.dirty) {
-            // Clean tab (or a read-only projection): reload from the server.
-            await reloadTab(tab);
-            const fresh = tabOf(tab.id);
-            if (fresh?.editor && anchors?.length) fresh.editor.highlight(anchors);
-            return;
+        // When we have both an editor and the ops, re-apply the ops on top of
+        // the live local state. This is identical to the server's own result
+        // when the tab is clean, and preserves anything unsaved (or not yet
+        // flagged dirty — editor change events can lag by a tick).
+        if (tab.editor && ops && window.FilesCore) {
+            try {
+                const local = tab.editor.getContent();
+                const applied = window.FilesCore.applyOps(tab.file.type, local, ops);
+                if (!applied.ok) throw new Error(applied.error);
+                if (tab.editor.applyEdit(applied.content) === false) throw new Error('editor rejected the edit');
+                tab.file.version = version;
+                if (anchors?.length) tab.editor.highlight?.(anchors);
+                getComms()?.showToast?.(`AI edited "${tab.file.title}" — changes applied on top of yours.`);
+                return;
+            } catch (error) {
+                console.warn('[Workspace] Could not merge AI edit:', error);
+                tab.conflict = true;
+                renderConflict(tab, version);
+                return;
+            }
         }
-        // Dirty tab: re-apply the same ops on top of the local state so no
-        // unsaved input is lost. The next save carries the new base version.
-        if (!tab.editor || !ops || !window.FilesCore) {
-            tab.conflict = true;
-            renderConflict(tab, version);
-            return;
-        }
-        try {
-            const local = tab.editor.getContent();
-            const applied = window.FilesCore.applyOps(tab.file.type, local, ops);
-            if (!applied.ok) throw new Error(applied.error);
-            if (tab.editor.applyEdit(applied.content) === false) throw new Error('editor rejected the edit');
-            tab.file.version = version;
-            if (anchors?.length) tab.editor.highlight?.(anchors);
-            getComms()?.showToast?.(`AI edited "${tab.file.title}" — changes applied on top of yours.`);
-        } catch (error) {
-            console.warn('[Workspace] Could not merge AI edit:', error);
-            tab.conflict = true;
-            renderConflict(tab, version);
-        }
+        // No editor (read-only projection) or no ops to merge: reload.
+        await reloadTab(tab);
+        const fresh = tabOf(tab.id);
+        if (fresh?.editor && anchors?.length) fresh.editor.highlight(anchors);
     }
 
     function appendFileCard(messageDiv, file, created, tool, result) {

@@ -113,7 +113,7 @@ test('sheet ops: cells, formulas, ranges, sheets, freeze', async () => {
     const content = store.getFile(created.file.id).content;
     assert.equal(content.sheets.length, 2);
     const formulaCell = content.sheets[0].celldata.find(c => c.r === 3 && c.c === 1);
-    assert.equal(formulaCell.v.f, 'SUM(B2:B3)');
+    assert.equal(formulaCell.v.f, '=SUM(B2:B3)');
     const read = await run('lib_read_file', { id: created.file.id });
     assert.match(read.content, /Sheet1!B4 = null =SUM\(B2:B3\)/);
     assert.match(read.content, /# Totals/);

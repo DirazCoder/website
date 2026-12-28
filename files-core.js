@@ -286,8 +286,9 @@
         else sheet.celldata.push({ r, c, v });
     }
 
-    // A plain value becomes {v, m}; a formula string ('=SUM(A1:A2)' or 'SUM..')
-    // becomes {f, v:null, m:null}; an object is sanitized into a cell value.
+    // A plain value becomes {v, m}; a formula string ('=SUM(A1:A2)')
+    // becomes {f, v:null, m:null} (FortuneSheet keeps the '=' in f); an object
+    // is sanitized into a cell value.
     function normalizeSheetCellValue(value, existing) {
         if (value === null || value === undefined) return { v: null, m: null };
         if (typeof value === 'object') {
@@ -295,11 +296,12 @@
             for (const key of ['v', 'm', 'f', 'ct', 'bg', 'fc', 'ff', 'fs', 'bl', 'it', 'cl', 'un', 'ht', 'vt', 'ps']) {
                 if (value[key] !== undefined) v[key] = value[key];
             }
+            if (typeof v.f === 'string' && v.f && !v.f.startsWith('=')) v.f = '=' + v.f;
             if (value.clear === true) for (const key of ['v', 'm', 'f']) delete v[key];
             return v;
         }
         if (typeof value === 'string' && value.startsWith('=')) {
-            return { f: value.slice(1), v: null, m: null };
+            return { f: value, v: null, m: null };
         }
         const display = typeof value === 'number' ? String(value) : String(value);
         const out = { v: value, m: display };
@@ -376,6 +378,12 @@
             name: String(sheet.name || 'Sheet').slice(0, 40),
             celldata: Array.isArray(sheet.celldata)
                 ? sheet.celldata.filter(cell => cell && Number.isInteger(cell.r) && Number.isInteger(cell.c) && cell.v)
+                    .map(cell => {
+                        if (typeof cell.v?.f === 'string' && cell.v.f && !cell.v.f.startsWith('=')) {
+                            cell.v.f = '=' + cell.v.f;
+                        }
+                        return cell;
+                    })
                 : [],
             config: sheet.config && typeof sheet.config === 'object' ? sheet.config : {},
             order: Number(sheet.order) || 0,
@@ -851,7 +859,7 @@
                     if (!cells.length) lines.push('(empty)');
                     for (const cell of cells) {
                         const v = cell.v || {};
-                        const formula = v.f ? ` =${v.f}` : '';
+                        const formula = v.f ? ` =${String(v.f).replace(/^=/, '')}` : '';
                         lines.push(`${sheet.name}!${cellRef(cell.r, cell.c)} = ${JSON.stringify(v.v)}${formula}`);
                     }
                 }
