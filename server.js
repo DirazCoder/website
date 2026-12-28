@@ -22,6 +22,7 @@ const os = require('os');
 const { createHash, randomUUID } = require('crypto');
 const sandbox = require('./sandbox');   // agent shell commands run in a WASM Linux VM, never on the host
 const { extractMemoryFromMessage: extractMemoryPure } = require('./memory-core');
+const { runSubAgent, buildSubAgentSystemPrompt, subAgentToolList, SUBAGENT_LIMITS } = require('./subagent-core');
 
 const PORT = process.env.PORT || 3000;
 const APP_DATA_DIR = path.join(
@@ -362,7 +363,7 @@ function scanSkills() {
     return registry;
 }
 
-async function executeTool(name, args, workspaceId, signal, conversationId = workspaceId, taskState = normalizeTaskState(), offline = false, noFiles = false) {
+async function executeTool(name, args, workspaceId, signal, conversationId = workspaceId, taskState = normalizeTaskState(), offline = false, noFiles = false, subAgentOptions = null) {
     try {
         args = args || {};
         const required = getAvailableAgentTools().find(t => t.function.name === name)?.function.parameters.required || [];
@@ -529,14 +530,52 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
                     allow_free_text: args.allow_free_text !== false };
             }
             case 'spawn_agent': {
-                const name = typeof args.name === 'string' ? args.name.slice(0, 60) : 'Sub-agent';
+                // Real bounded sub-agent: own model loop, shared workspace, reduced
+                // tools (no recursion, no ask_user, no task list), step and time limits.
+                const name = typeof args.name === 'string' && args.name.trim()
+                    ? args.name.trim().slice(0, 60) : 'Sub-agent';
                 const task = typeof args.task === 'string' ? args.task.slice(0, 4000) : '';
                 if (!task) return { error: 'Sub-agent task must be non-empty.' };
-                const result = await sandbox.runCommand(
-                    `printf '%s' ${JSON.stringify(task)} >/dev/null; printf 'Sub-agent task queued: %s\\n' ${JSON.stringify(name)}`,
-                    { timeoutMs: 30000, workspaceId, signal, offline, readOnly: noFiles }
-                );
-                return result.error ? { error: result.error } : { success: true, name, summary: result.stdout.trim() };
+                if (!subAgentOptions || !subAgentOptions.model) {
+                    return { error: 'Sub-agents cannot start further sub-agents.' };
+                }
+                const modelDef = AVAILABLE_MODELS[subAgentOptions.model];
+                const apiKey = getModelApiKey(modelDef);
+                if (!apiKey) return { error: getMissingModelKeyMessage(modelDef) };
+                const subAgentBlocked = toolName => (offline && needsInternet(toolName)) || (noFiles && FILE_TOOLS.has(toolName));
+                const emit = event => {
+                    if (typeof subAgentOptions.emit === 'function') subAgentOptions.emit(event);
+                };
+                emit({ type: 'started', name, task: task.slice(0, 200) });
+                const result = await runSubAgent({
+                    task,
+                    name,
+                    tools: getAvailableAgentTools(),
+                    isToolBlocked: subAgentBlocked,
+                    signal,
+                    onEvent: emit,
+                    callModel: (history, allowedTools) => callSubAgentModel(subAgentOptions.model, history,
+                        buildSubAgentSystemPrompt(name), allowedTools, signal),
+                    executeTool: (toolName, toolArgs) => executeTool(toolName, toolArgs, workspaceId, signal,
+                        conversationId, normalizeTaskState(), offline, noFiles)
+                });
+                const summary = String(result.summary || '').slice(0, SUBAGENT_LIMITS.maxSummaryChars);
+                emit({ type: 'done', name, status: result.status, summary: summary.slice(0, 300) });
+                if (result.status === 'cancelled') {
+                    return { cancelled: true, name, steps: result.steps, summary: 'Sub-agent was stopped before it finished.' };
+                }
+                if (result.status === 'model_error') {
+                    return { error: `Sub-agent failed: ${result.lastError || 'model error'}`, name, steps: result.steps };
+                }
+                return {
+                    success: true,
+                    name,
+                    steps: result.steps,
+                    status: result.status,
+                    summary: summary || (result.status === 'complete'
+                        ? 'Sub-agent finished without a summary.'
+                        : `Sub-agent stopped early (${result.status}).`)
+                };
             }
             case 'load_skill': {
                 const name = String(args.name || '').replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 80);
@@ -571,7 +610,7 @@ const AGENT_TOOLS = [
     { type:'function', function:{ name:'view_image', description:'Read a workspace image and return a presentation URL for the user.', parameters:{ type:'object', properties:{ path:{type:'string'} }, required:['path'] } } },
     { type:'function', function:{ name:'screenshot_page', description:'Capture a public HTTP(S) page if Chromium is available in the guest.', parameters:{ type:'object', properties:{ url:{type:'string'}, output_path:{type:'string'} }, required:['url'] } } },
     { type:'function', function:{ name:'ask_user', description:'Ask the user a focused clarification question and optionally offer choices.', parameters:{ type:'object', properties:{ question:{type:'string'}, options:{type:'array',items:{type:'string'},maxItems:4}, allow_free_text:{type:'boolean'} }, required:['question'] } } },
-    { type:'function', function:{ name:'spawn_agent', description:'Run a bounded subagent with a focused task. Use sparingly.', parameters:{ type:'object', properties:{ task:{type:'string'}, name:{type:'string'} }, required:['task'] } } },
+    { type:'function', function:{ name:'spawn_agent', description:'Run a bounded sub-agent with its own model loop on a focused task, sharing this workspace. It cannot ask the user questions or spawn further sub-agents; it runs at most 8 steps or 3 minutes and returns a written summary. Use for parallelizable research or verification work.', parameters:{ type:'object', properties:{ task:{type:'string',description:'Complete, self-contained instructions for the sub-agent'}, name:{type:'string',description:'Short display name'} }, required:['task'] } } },
     { type:'function', function:{ name:'load_skill', description:'Load a Markdown skill instruction pack by name.', parameters:{ type:'object', properties:{ name:{type:'string'} }, required:['name'] } } }
 ];
 
@@ -1107,13 +1146,24 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             if (toolArgs && typeof toolArgs === 'object') delete toolArgs.progress_note;
             if (clientGone(res)) return 'Client disconnected.';
             res.write(`data: ${JSON.stringify({type:'tool_call',id:call.id,batch_id:toolBatchId,tool:toolName,args:toolArgs})}\n\n`);
+            // Sub-agent wiring: live events stream back tagged with this call's id.
+            const subAgentOptions = toolName === 'spawn_agent'
+                ? {
+                    model: requestedModel,
+                    emit: event => {
+                        if (!clientGone(res)) {
+                            res.write(`data: ${JSON.stringify({ type: 'subagent_event', parent_id: call.id, event })}\n\n`);
+                        }
+                    }
+                }
+                : null;
             let result;
             if (batchHasAskUser && toolName !== 'ask_user') {
                 result = { ok: true, note: 'Skipped: ask_user ends the turn.' };
             } else {
                 result = blocked(toolName)
                     ? { error: 'That tool is turned off in Settings.' }
-                    : argError ? { error: argError } : await executeTool(toolName, toolArgs, workspaceId, signal, conversationId, taskState, offline, noFiles);
+                    : argError ? { error: argError } : await executeTool(toolName, toolArgs, workspaceId, signal, conversationId, taskState, offline, noFiles, subAgentOptions);
             }
             if (toolName === 'task_create' || toolName === 'task_update') {
                 if (!result || typeof result !== 'object') result = { message: String(result || '') };
@@ -1126,10 +1176,6 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
                 res.write(`data: ${JSON.stringify({ type: 'ask_user', id: result.id, question: result.question,
                     options: result.options, allow_free_text: result.allow_free_text })}\n\n`);
                 return '';
-            }
-            if (toolName === 'spawn_agent') {
-                res.write(`data: ${JSON.stringify({ type: 'subagent_event', parent_id: call.id,
-                    event: { type: 'tool_call', name: result.name || 'Sub-agent', args: { task: toolArgs.task } } })}\n\n`);
             }
             const resultForHistory = result && typeof result === 'object' && Object.hasOwn(result, 'line_diff')
                 ? Object.fromEntries(Object.entries(result).filter(([key]) => key !== 'line_diff'))
@@ -1148,6 +1194,68 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             }
         }
     }
+}
+
+// One non-streaming model call for a sub-agent. Mirrors runAgentLoop's request
+// shape but has no response stream of its own; events go back through onEvent.
+async function callSubAgentModel(modelKey, history, systemContent, tools, signal) {
+    const modelDef = AVAILABLE_MODELS[modelKey];
+    const modelId = modelDef?.id || modelKey;
+    const apiKey = getModelApiKey(modelDef);
+    if (!apiKey) throw new Error(getMissingModelKeyMessage(modelDef));
+    const payload = JSON.stringify({
+        model: modelId,
+        messages: [{ role: 'system', content: systemContent }, ...history.map(({ role, content, tool_calls, tool_call_id }) => {
+            const m = { role, content: content ?? null };
+            if (tool_calls) m.tool_calls = tool_calls;
+            if (tool_call_id) m.tool_call_id = tool_call_id;
+            return m;
+        })],
+        temperature: modelDef?.defaultTemperature ?? 0.3,
+        top_p: modelDef?.topP ?? 0.95,
+        max_tokens: calcSafeMaxTokens(modelId, systemContent, history),
+        frequency_penalty: modelDef?.frequencyPenalty,
+        presence_penalty: modelDef?.presencePenalty,
+        seed: modelDef?.seed,
+        stream: false,
+        tools, tool_choice: 'auto'
+    });
+    const agentHostname = modelDef?.apiUrl || NVIDIA_API_URL;
+    const agentPath = modelDef?.apiPath || '/v1/chat/completions';
+    let r;
+    const maxRetries = 2;
+    for (let attempt = 0; ; attempt++) {
+        r = await new Promise((resolve, reject) => {
+            const req = https.request({ hostname: agentHostname, path: agentPath, method: 'POST', agent: false, signal,
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}`, 'Content-Length': Buffer.byteLength(payload) },
+                timeout: getModelTimeout(modelId) },
+                (apiRes) => {
+                    let d = '';
+                    apiRes.on('data', c => d += c);
+                    apiRes.on('end', () => resolve({ status: apiRes.statusCode, body: d }));
+                });
+            req.on('timeout', () => req.destroy(new Error(`AI provider timed out after ${getModelTimeout(modelId) / 1000}s`)));
+            req.on('error', reject);
+            req.write(payload);
+            req.end();
+        });
+        if (![502, 503, 504].includes(r.status) || attempt >= maxRetries || signal?.aborted) break;
+        await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
+    }
+    if (r.status >= 400) {
+        const detail = getAgentApiErrorDetail(r.body);
+        throw new Error(`AI API error (${r.status})${detail ? `: ${detail}` : ''}`);
+    }
+    const choice = JSON.parse(r.body).choices?.[0];
+    const msg = choice?.message;
+    if (!msg) throw new Error('No response from the model.');
+    const rawContent = msg.content || '';
+    let toolCalls = msg.tool_calls || [];
+    if (!toolCalls.length && rawContent) toolCalls = parseXmlToolCalls(rawContent);
+    return {
+        content: typeof rawContent === 'string' ? stripToolMarkup(rawContent) : rawContent,
+        toolCalls
+    };
 }
 
 const mimeTypes = {

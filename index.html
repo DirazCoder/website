@@ -6228,10 +6228,18 @@ const VizBlocks = (() => {
                 if (!timeline) return;
                 const line = document.createElement('div');
                 line.style.cssText = 'margin:4px 0 4px 18px;padding:6px 8px;border-left:2px solid rgba(168,85,247,.55);font:11px "Share Tech Mono",monospace;color:rgba(255,255,255,.58)';
-                const tool = String(event.tool || event.name || 'tool');
-                const args = event.args || {};
-                const arg = args.path || args.pattern || args.query || args.url || args.command || '';
-                line.textContent = `↳ ${tool}${arg ? ` ${String(arg).slice(0, 60)}` : ''}`;
+                if (event.type === 'started') {
+                    const task = String(event.task || '').slice(0, 80);
+                    line.textContent = `↳ sub-agent started: ${event.name || 'Sub-agent'}${task ? ` — ${task}` : ''}`;
+                } else if (event.type === 'done') {
+                    const summary = String(event.summary || '').slice(0, 120);
+                    line.textContent = `↳ sub-agent ${event.status === 'complete' ? 'finished' : 'stopped'}${summary ? `: ${summary}` : ''}`;
+                } else {
+                    const tool = String(event.tool || event.name || 'tool');
+                    const args = event.args || {};
+                    const arg = args.path || args.pattern || args.query || args.url || args.command || '';
+                    line.textContent = `↳ ${tool}${arg ? ` ${String(arg).slice(0, 60)}` : ''}`;
+                }
                 timeline.appendChild(line);
             },
 
@@ -10985,7 +10993,7 @@ Please provide a detailed, well-structured response that directly addresses this
                                 } else if (json.type === 'ask_user') {
                                     this._renderAskUserCard(messageDiv, json);
                                 } else if (json.type === 'subagent_event') {
-                                    if (json.event?.type === 'tool_call') {
+                                    if (json.event?.type === 'tool_call' || json.event?.type === 'started' || json.event?.type === 'done') {
                                         const event = json.event;
                                         event.tool = event.tool || event.name;
                                         this._renderSubagentEvent(messageDiv, json.parent_id, event);
