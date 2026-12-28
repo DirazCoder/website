@@ -6377,7 +6377,8 @@ const VizBlocks = (() => {
                 steps.forEach(step => { counts[step.verb] = (counts[step.verb] || 0) + 1; });
                 const summary = Object.entries(counts).map(([verb, count]) =>
                     verb === 'Ran' ? (count === 1 ? 'ran a command' : `ran ${count} commands`)
-                        : verb.includes('_') ? `used ${verb.replace(/_/g, ' ')}${count > 1 ? ` ×${count}` : ''}`
+                        : !['Read', 'Wrote', 'Edited', 'Deleted', 'Presented', 'Viewed'].includes(verb)
+                            ? `${verb.toLowerCase().replace(/_/g, ' ')}${count > 1 ? ` ×${count}` : ''}`
                         : (count === 1 ? `${verb.toLowerCase()} a file` : `${verb.toLowerCase()} ${count} files`)
                 ).join(', ');
                 const open = block ? block.dataset.open === '1' : !finalized;

@@ -744,7 +744,7 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
                     return { error: `Skill "${name}" is disabled (its plugin is off).` };
                 }
                 const registry = scanSkills();
-                if (!registry.has(name)) return { error: `Skill not found: ${args.name}` };
+                if (!registry.has(name)) return { error: `Skill not found: ${args.name}. Available: ${[...registry.keys()].join(', ')}. Recipes and other cards need no skill: call make_card directly.` };
                 const skillPath = registry.get(name);
                 const content = fs.readFileSync(skillPath, 'utf8');
                 const body = content.replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n/, '').slice(0, 12000);
@@ -797,7 +797,7 @@ const AGENT_TOOLS = [
     { type:'function', function:{ name:'memory_delete', description:'Delete one saved memory by id.', parameters:{ type:'object', properties:{ id:{type:'string'} }, required:['id'] } } },
     { type:'function', function:{ name:'search_past_chats', description:"Search this browser's saved past chats for a keyword; returns titles, dates and text snippets. Use for \"what did we decide about X?\" questions.", parameters:{ type:'object', properties:{ query:{type:'string'}, limit:{type:'integer'} }, required:['query'] } } },
     { type:'function', function:{ name:'end_conversation', description:'End this conversation. Use ONLY when the user explicitly asks to end it, or after repeated abuse. First call without confirmed to show the user a confirmation card; call again with confirmed=true only after they confirm. NEVER use this when the user may be at risk of harm - keep helping and point to local emergency services instead.', parameters:{ type:'object', properties:{ reason:{type:'string',description:'Short user-facing reason'}, confirmed:{type:'boolean',description:'true only after the user confirmed'} }, required:['reason'] } } },
-    { type:'function', function:{ name:'load_skill', description:'Load a Markdown skill instruction pack by name.', parameters:{ type:'object', properties:{ name:{type:'string'} }, required:['name'] } } }
+    { type:'function', function:{ name:'load_skill', description:'Load a skill instruction pack. The only skills are docx, pdf, pptx, xlsx and inline-widget. Never guess another name. Cards (recipe, quiz and so on) need no skill: use make_card.', parameters:{ type:'object', properties:{ name:{type:'string'} }, required:['name'] } } }
 ];
 
 // Weak tool-calling models almost never write text beside a tool call, but they reliably fill
