@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Artifact iframe sandbox probe</title>
+    <style>
+        body { font: 14px monospace; margin: 24px; color: #d1d5db; background: #111827; }
+        li { margin: 8px 0; }
+        iframe { width: 1px; height: 1px; border: 0; }
+    </style>
+</head>
+<body>
+    <h1>Artifact iframe sandbox probe</h1>
+    <p>The isolated iframe attempts to read cookies, access the parent document, make a same-origin API request, and read localStorage.</p>
+    <ol id="results"></ol>
+    <script>
+        document.cookie = 'artifact_probe=parent-secret; SameSite=Lax';
+        const results = document.getElementById('results');
+        const seen = new Set();
+        window.addEventListener('message', event => {
+            if (event.source !== frame.contentWindow || event.data?.type !== 'artifact-probe') return;
+            if (seen.has(event.data.name)) return;
+            seen.add(event.data.name);
+            const row = document.createElement('li');
+            row.textContent = `${event.data.name}: ${event.data.result}`;
+            results.appendChild(row);
+        });
+        const csp = "default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; img-src data: blob: https:; font-src data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; connect-src 'none'; form-action 'none'; base-uri 'none'";
+        const code = `
+            const report = (name, result) => parent.postMessage({type:'artifact-probe', name, result}, '*');
+            try { report('document.cookie', document.cookie === '' ? 'blocked / empty' : 'READABLE: ' + document.cookie); }
+            catch (error) { report('document.cookie', 'BLOCKED: ' + error.name); }
+            try { void parent.document; report('parent.document', 'READABLE'); }
+            catch (error) { report('parent.document', 'BLOCKED: ' + error.name); }
+            try { void localStorage.getItem('artifact_probe'); report('localStorage', 'READABLE'); }
+            catch (error) { report('localStorage', 'BLOCKED: ' + error.name); }
+            fetch('/api/chat', {method:'POST'}).then(
+                () => report('fetch /api/chat', 'NETWORK ACCESS'),
+                error => report('fetch /api/chat', 'BLOCKED: ' + (error.name || 'rejected'))
+            );
+        `;
+        const frame = document.createElement('iframe');
+        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.title = 'Sandbox security probe';
+        frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}"><script>${code}<\/script>`;
+        document.body.appendChild(frame);
+    </script>
+</body>
+</html>

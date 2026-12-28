@@ -1,0 +1,28 @@
+# secrets (*.env covers keys.env)
+.env
+.env.*
+*.env
+!.env.example
+
+node_modules/
+
+# user-specific data
+memories.json
+mcp_servers.json
+
+# stray file in the root, probably from an accidental redirect
+/null
+
+*.log
+npm-debug.log*
+coverage/
+dist/
+build/
+
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
