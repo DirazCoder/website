@@ -432,3 +432,51 @@ body.workspace-narrow .workspace-resizer {
     }
     .workspace-resizer { display: none; }
 }
+
+/* Optional AI-edit walkthrough bar */
+.ws-walkthrough {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translate(-50%, 14px);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px 9px 16px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+    color: var(--app-text-2);
+    font: 400 13px/1.3 var(--app-font);
+    opacity: 0;
+    transition: opacity .25s ease, transform .25s ease;
+    z-index: 120;
+    box-shadow: 0 16px 40px rgba(0,0,0,.5);
+}
+
+.ws-walkthrough.show { opacity: 1; transform: translate(-50%, 0); }
+
+.ws-walkthrough-btn {
+    padding: 6px 12px;
+    background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius);
+    color: var(--app-accent);
+    font: 500 12.5px/1.2 var(--app-font);
+    cursor: pointer;
+}
+
+.ws-walkthrough-btn:hover { background: var(--app-surface-hover); }
+
+.ws-walkthrough-close {
+    width: 26px;
+    height: 26px;
+    background: none;
+    border: none;
+    border-radius: 8px;
+    color: var(--app-muted);
+    font-size: 16px;
+    cursor: pointer;
+}
+
+.ws-walkthrough-close:hover { background: var(--app-surface-hover); color: var(--app-text-2); }

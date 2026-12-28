@@ -660,6 +660,9 @@
         if (tab && !tab.loadFailed) {
             syncOpenTab(tab, { version: file.version, anchors, ops });
         }
+        if (Array.isArray(anchors) && anchors.length) {
+            offerWalkthrough(file.id, anchors);
+        }
         window.Library?.refreshFiles?.();
         if (messageDiv) appendFileCard(messageDiv, file, created, tool, result);
     }
@@ -691,6 +694,73 @@
         await reloadTab(tab);
         const fresh = tabOf(tab.id);
         if (fresh?.editor && anchors?.length) fresh.editor.highlight(anchors);
+    }
+
+    // ── Optional AI-edit walkthrough ────────────────────────────────────────
+    // Dismissible steps through what the AI changed. Pure UI state: nothing
+    // is written into the file content.
+
+    let walkthrough = null;
+
+    function offerWalkthrough(fileId, anchors) {
+        dismissWalkthrough();
+        walkthrough = { fileId, anchors, index: 0, bar: null };
+        const bar = el2('div', 'ws-walkthrough');
+        bar.setAttribute('role', 'status');
+        const label = el2('span', 'ws-walkthrough-text');
+        label.textContent = `AI changed ${anchors.length} place${anchors.length === 1 ? '' : 's'}.`;
+        const start = el2('button', 'ws-walkthrough-btn');
+        start.textContent = 'Walk through';
+        start.addEventListener('click', () => {
+            void openFile(walkthrough.fileId);
+            setTimeout(() => stepWalkthrough(0), 250);
+        });
+        const close = el2('button', 'ws-walkthrough-close');
+        close.setAttribute('aria-label', 'Dismiss');
+        close.textContent = '\u00d7';
+        close.addEventListener('click', dismissWalkthrough);
+        bar.append(label, start, close);
+        document.body.appendChild(bar);
+        walkthrough.bar = bar;
+        setTimeout(() => { if (walkthrough?.bar === bar) bar.classList.add('show'); }, 10);
+        setTimeout(dismissWalkthrough, 30000);
+    }
+
+    function stepWalkthrough(index) {
+        if (!walkthrough) return;
+        const tab = tabOf(walkthrough.fileId);
+        if (!tab?.editor) return dismissWalkthrough();
+        const anchors = walkthrough.anchors;
+        if (index >= anchors.length) return dismissWalkthrough();
+        walkthrough.index = index;
+        tab.editor.highlight([anchors[index]]);
+        const bar = walkthrough.bar;
+        if (!bar) return;
+        bar.querySelector('.ws-walkthrough-text').textContent = `Change ${index + 1} of ${anchors.length}`;
+        let next = bar.querySelector('.ws-walkthrough-next');
+        if (!next) {
+            next = el2('button', 'ws-walkthrough-btn ws-walkthrough-next');
+            next.textContent = 'Next';
+            next.addEventListener('click', () => stepWalkthrough(walkthrough ? walkthrough.index + 1 : 0));
+            bar.insertBefore(next, bar.querySelector('.ws-walkthrough-close'));
+        }
+        next.textContent = index + 1 >= anchors.length ? 'Done' : 'Next';
+    }
+
+    function dismissWalkthrough() {
+        if (!walkthrough) return;
+        const bar = walkthrough.bar;
+        walkthrough = null;
+        if (bar) {
+            bar.classList.remove('show');
+            setTimeout(() => bar.remove(), 250);
+        }
+    }
+
+    function el2(tag, className) {
+        const node = document.createElement(tag);
+        node.className = className;
+        return node;
     }
 
     function appendFileCard(messageDiv, file, created, tool, result) {
