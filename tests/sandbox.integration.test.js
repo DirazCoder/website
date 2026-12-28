@@ -45,6 +45,50 @@ test('destroyPresentedFiles removes only the requested conversation folder', asy
     }
 });
 
+test('files written by write_file stay editable by commands; input attachments stay read-only', {
+    skip: process.env.RUN_SANDBOX_INTEGRATION === '1' ? false : 'Set RUN_SANDBOX_INTEGRATION=1 to boot the guest VM'
+}, async () => {
+    const workspaceId = `perm-${randomUUID()}`;
+    try {
+        await sandbox.writeFile('editable.txt', 'first line\n', { workspaceId });
+
+        const mode = await sandbox.runCommand('stat -c %a editable.txt', { workspaceId });
+        assert.equal(mode.exit_code, 0, `stat failed: ${mode.stderr}`);
+        assert.equal(mode.stdout.trim(), '644', 'write_file files must be user-writable (0644)');
+
+        const append = await sandbox.runCommand("printf 'second line\\n' >> editable.txt && cat editable.txt", { workspaceId });
+        assert.equal(append.exit_code, 0, `appending to a write_file file failed: ${append.stderr}`);
+        assert.match(append.stdout, /first line/);
+        assert.match(append.stdout, /second line/);
+
+        const sed = await sandbox.runCommand("sed -i 's/second line/edited line/' editable.txt", { workspaceId });
+        assert.equal(sed.exit_code, 0, `in-place edit failed: ${sed.stderr}`);
+        const afterSed = await sandbox.readFile('editable.txt', { workspaceId });
+        assert.match(afterSed.bytes.toString(), /edited line/);
+
+        // Overwriting the same path with write_file again must still work.
+        await sandbox.writeFile('editable.txt', 'replaced\n', { workspaceId });
+        const replaced = await sandbox.readFile('editable.txt', { workspaceId });
+        assert.equal(replaced.bytes.toString(), 'replaced\n');
+
+        // Uploaded attachments are deliberately read-only.
+        await sandbox.writeInputFile('notes.txt', 'attachment', { workspaceId });
+        const inputMode = await sandbox.runCommand('stat -c %a input/notes.txt', { workspaceId });
+        assert.equal(inputMode.exit_code, 0);
+        assert.equal(inputMode.stdout.trim(), '444', 'input attachments stay read-only');
+        const tamper = await sandbox.runCommand("printf 'tamper' >> input/notes.txt", { workspaceId });
+        assert.notEqual(tamper.exit_code, 0, 'editing an uploaded input file must be denied');
+        assert.match(tamper.stderr, /denied|read-only/i);
+    } finally {
+        const cleanup = await sandbox.runCommand(
+            'rm -f editable.txt input/notes.txt; rm -rf "/home/user/.aether-workspace-snapshots/' + workspaceId + '"',
+            { workspaceId }
+        );
+        assert.equal(cleanup.error, undefined);
+        await sandbox.shutdown();
+    }
+});
+
 test('workspace retries restore snapshots and stop aborts the guest command', {
     skip: process.env.RUN_SANDBOX_INTEGRATION === '1' ? false : 'Set RUN_SANDBOX_INTEGRATION=1 to boot the guest VM'
 }, async () => {

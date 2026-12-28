@@ -996,7 +996,10 @@ function writeFile(userPath, content, { workspaceId = 'default' } = {}) {
         const filePath = guestPath(userPath, { workspaceId });
         const bytes = Buffer.from(String(content), 'utf8');
         if (bytes.length > MAX_FILE_BYTES) throw new Error(`File too large (max ${MAX_FILE_BYTES} bytes)`);
-        await transferFile(vm, transferFs, filePath, bytes);
+        // 0644 so files created by write_file stay editable by later run_command
+        // calls (they run as the same unprivileged user); input/ attachments are
+        // deliberately still transferred read-only.
+        await transferFile(vm, transferFs, filePath, bytes, '0644');
         return bytes.length;
     });
 }

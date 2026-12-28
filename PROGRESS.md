@@ -6,8 +6,8 @@ Skipped/blocked items record the reason here.
 | # | Item | Status | Notes |
 |---|------|--------|-------|
 | 1 | DESIGN.md + shared CSS variables | done | Tokens `--app-*` added to `:root` in index.html; Settings rules refactored to use them (same computed values). `tests/design-tokens.test.js` keeps DESIGN.md in sync. |
-| 2 | Real spawn_agent | done | `subagent-core.js`: own model loop (`callSubAgentModel` in server.js), max 8 steps / 3 min, shares the parent workspace, obeys both switches (blocked-tool errors + runCommand offline/readOnly), cancelled by the parent run's abort signal (no recursion: spawn_agent/ask_user/task_*/mcp_* excluded from its tool list and refused if called). Live `subagent_event` SSE (started/tool_call/done) rendered in the existing agent timeline. Tests: `tests/subagent-core.test.js` (10). |
-| 3 | Fix Permission denied on write_file files | | |
+| 2 | Real spawn_agent | done | `subagent-core.js`: own model loop (`callSubAgentModel` in server.js), max 8 steps / 3 min, shares the parent workspace, obeys both switches (blocked-tool errors + runCommand offline/readOnly), cancelled by the parent run's abort signal (no recursion: spawn_agent/ask_user/task_*/mcp_* excluded from its tool list and refused if called). Live `subagent_event` SSE (started/tool_call/done) rendered in the existing agent timeline. Tests: `tests/subagent-core.test.js` (10, injected fake model). Live provider round-trip not exercised here (no real API key in this environment); cancel/limit/switch paths covered by unit tests. |
+| 3 | Fix Permission denied on write_file files | done | `sandbox.js` `writeFile` now transfers with mode 0644 (was 0400 — the transfer file's read-only mode survived `cp`, so `run_command` got EACCES on any in-place edit). Input uploads stay 0444 by design. Verified in the real VM: stat shows 644, `>>`/`sed -i`/re-write all work, `input/*` tampering denied (`tests/sandbox.integration.test.js`). |
 | 4 | Server data layer (chats/projects/artifacts/settings) | | |
 | 5 | Sidebar | | |
 | 6 | Global search Ctrl+Shift+K | | |
