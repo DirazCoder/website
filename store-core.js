@@ -62,6 +62,14 @@ function initialize(appDataDir) {
             created_at INTEGER NOT NULL DEFAULT 0,
             updated_at INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS documents (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL DEFAULT '',
+            content TEXT NOT NULL DEFAULT '',
+            comments TEXT NOT NULL DEFAULT '[]',
+            created_at INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL DEFAULT 0
+        );
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
@@ -293,6 +301,52 @@ function searchProjects(query, { limit = 10 } = {}) {
         updated_at: Number(row.updated_at) || 0,
         snippet: String(row.instructions || '').slice(0, 160)
     }));
+}
+
+// ── Documents ─────────────────────────────────────────────────────────────────
+
+function normalizeComment(comment) {
+    if (!comment || typeof comment !== 'object') return null;
+    const text = String(comment.text || '').trim().slice(0, 4000);
+    if (!text) return null;
+    return {
+        id: typeof comment.id === 'string' && comment.id ? comment.id.slice(0, 60) : `c-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        author: String(comment.author || 'You').slice(0, 60),
+        text,
+        resolved: comment.resolved === true,
+        created_at: Number(comment.created_at) || Date.now()
+    };
+}
+
+function upsertDocument(doc) {
+    const now = Date.now();
+    const id = String(doc.id || '');
+    const comments = JSON.stringify((Array.isArray(doc.comments) ? doc.comments : [])
+        .map(normalizeComment).filter(Boolean));
+    requireDb().prepare(`INSERT INTO documents (id, title, content, comments, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET title = excluded.title, content = excluded.content,
+            comments = excluded.comments, updated_at = excluded.updated_at`)
+        .run(id, String(doc.title || '').slice(0, 200), String(doc.content || '').slice(0, 512 * 1024),
+            comments, Number(doc.created_at) || now, now);
+    return getDocument(id);
+}
+
+function getDocument(id) {
+    const row = requireDb().prepare('SELECT * FROM documents WHERE id = ?').get(String(id || ''));
+    if (!row) return null;
+    let comments = [];
+    try { comments = JSON.parse(row.comments) || []; } catch { comments = []; }
+    return { id: row.id, title: row.title, content: row.content, comments,
+        created_at: row.created_at, updated_at: row.updated_at };
+}
+
+function listDocuments() {
+    return requireDb().prepare('SELECT id, title, created_at, updated_at FROM documents ORDER BY updated_at DESC').all();
+}
+
+function deleteDocument(id) {
+    return requireDb().prepare('DELETE FROM documents WHERE id = ?').run(String(id || '')).changes > 0;
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────
@@ -528,6 +582,10 @@ module.exports = {
     upsertPage,
     getPage,
     deletePage,
+    upsertDocument,
+    getDocument,
+    listDocuments,
+    deleteDocument,
     // memories
     listMemories,
     upsertMemory,
