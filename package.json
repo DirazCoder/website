@@ -33,21 +33,22 @@
     "@tiptap/extension-underline": "3.35.3",
     "@tiptap/pm": "3.35.3",
     "@tiptap/starter-kit": "3.35.3",
-    "dompurify": "^3.0.6",
+    "dompurify": "^3.5.2",
     "dotenv": "^18.0.10",
     "grapesjs": "0.23.9",
     "leaflet": "^1.9.4",
-    "pdf-parse": "^1.1.1",
+    "pdf-parse": "^2.4.5",
     "prismjs": "^1.30.0",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "reveal.js": "6.0.2",
-    "unkernel": "0.3.0-261208-e33fa0c"
+    "unkernel": "0.3.0-261211-8c60aa6"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
     "esbuild": "0.28.2",
     "nodemon": "3.1.14",
-    "tailwindcss": "^3.4.17"
+    "tailwindcss": "^4.3.5"
   },
   "overrides": {
     "brace-expansion": "5.1.4",

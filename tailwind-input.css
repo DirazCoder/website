@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+/* Scan the same surface the v3 build scanned: the app shell plus every
+   client-side JS file (classes appear in generated DOM strings too). */
+@source "./index.html";
+@source "./*.js";

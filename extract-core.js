@@ -93,14 +93,20 @@ function extractDocx(buffer) {
 
 async function extractPdf(buffer) {
     // pdf-parse is loaded lazily so the server still boots without it.
-    const pdfParse = require('pdf-parse');
-    // Pooled fs buffers can have a non-zero byteOffset; pdf-parse wraps the
+    // v2 exposes a class: new PDFParse({data}).getText() -> {text, pages:[...]}.
+    const { PDFParse } = require('pdf-parse');
+    // Pooled fs buffers can have a non-zero byteOffset; pdf.js wraps the
     // whole ArrayBuffer, so hand it a copy that starts exactly at the PDF.
     const input = Uint8Array.from(buffer);
-    const data = await pdfParse(input, { max: 0 });
-    const text = String(data?.text || '').replace(/\u0000/g, '').slice(0, MAX_TEXT_CHARS);
-    if (!text.trim()) return { error: 'No text could be extracted from the PDF (it may be a scan).' };
-    return { text, pages: Number(data?.numpages) || null, lines: text.split('\n').length };
+    const parser = new PDFParse({ data: input });
+    try {
+        const data = await parser.getText();
+        const text = String(data?.text || '').replace(/\u0000/g, '').slice(0, MAX_TEXT_CHARS);
+        if (!text.trim()) return { error: 'No text could be extracted from the PDF (it may be a scan).' };
+        return { text, pages: Number(data?.pages?.length) || null, lines: text.split('\n').length };
+    } finally {
+        try { await parser.destroy(); } catch { /* best effort teardown */ }
+    }
 }
 
 // Real type check: the extension and the magic bytes must agree.

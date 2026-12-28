@@ -63,7 +63,7 @@ test('base entries register once; later features add or replace entries', () => 
         'only working actions are registered');
     assert.equal(PlusMenu.register({ id: 'screenshot', label: 'Take a screenshot', onSelect: () => {} }), true);
     assert.equal(PlusMenu.register({ id: 'screenshot', label: 'Take a screenshot', onSelect: () => {} }), false, 're-register replaces');
-    assert.equal(win.PlusMenu._entries.size, 5);
+    assert.equal(win.PlusMenu._entries.size, 4);
     assert.equal(PlusMenu.remove('screenshot'), true);
     assert.equal(PlusMenu.remove('screenshot'), false);
     assert.deepEqual(PlusMenu._normalize({ id: 'bad id!', label: 'x' }), null);
@@ -79,12 +79,12 @@ test('menu opens from the + button, entries render text-only and act', () => {
     assert.equal(fileInput.listeners.click !== undefined, false, 'Ctrl+U action is deferred to triggerUpload');
     // Ctrl+U fired triggerUpload immediately: fileInput.click() ran via getElementById path.
     // (FakeElement has no native click spy; verify the menu itself instead.)
-    plusButton.listeners.click();
+    plusButton.listeners.click({ detail: 1 });
     assert.equal(PlusMenu.isOpen(), true);
     const menu = ctx.document.body.children.find(c => c.className === 'chat-menu');
     assert.ok(menu, 'menu element attached to body');
     const items = menu.children.filter(c => c.listeners && c.listeners.click);
-    assert.equal(items.length, 4);
+    assert.equal(items.length, 3);
     const first = items[0];
     assert.equal(first.className, '', 'not danger');
     assert.equal(first.children[0].textContent, 'Upload files');
@@ -99,7 +99,7 @@ test('menu opens from the + button, entries render text-only and act', () => {
 test('escape closes; clicking outside closes via the capture handler', () => {
     const { ctx, docListeners, plusButton } = makeContext();
     const PlusMenu = loadMenu(ctx);
-    plusButton.listeners.click();
+    plusButton.listeners.click({ detail: 1 });
     assert.equal(PlusMenu.isOpen(), true);
     docListeners.keydown({ key: 'Escape' });
     assert.equal(PlusMenu.isOpen(), false);

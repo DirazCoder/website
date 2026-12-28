@@ -9,6 +9,11 @@ const { spawn } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 
+// Server errors can come back as plain text; never crash a probe on that.
+function safeJson(text) {
+    try { return JSON.parse(text); } catch { return { error: text.slice(0, 200) }; }
+}
+
 function findFreePort() {
     return new Promise((resolve, reject) => {
         const srv = http.createServer();
@@ -22,7 +27,7 @@ function request(port, method, urlPath) {
         http.request({ host: '127.0.0.1', port, path: urlPath, method }, res => {
             let data = '';
             res.on('data', c => data += c);
-            res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(data) }));
+            res.on('end', () => resolve({ status: res.statusCode, json: data ? safeJson(data) : {} }));
         }).on('error', reject).end();
     });
 }
@@ -37,7 +42,7 @@ test('connector search requires a query', async () => {
     try {
         const deadline = Date.now() + 20000;
         while (Date.now() < deadline) {
-            try { const probe = await request(port, 'GET', '/api/plugins'); if (probe.status === 200) break; }
+            try { const probe = await request(port, 'GET', '/api/hardware'); if (probe.status === 200) break; }
             catch { /* not up yet */ }
             await new Promise(resolve => setTimeout(resolve, 200));
         }
@@ -64,7 +69,7 @@ test('live registry search returns sanitized suggestions', async () => {
     try {
         const deadline = Date.now() + 20000;
         while (Date.now() < deadline) {
-            try { const probe = await request(port, 'GET', '/api/plugins'); if (probe.status === 200) break; }
+            try { const probe = await request(port, 'GET', '/api/hardware'); if (probe.status === 200) break; }
             catch { /* not up yet */ }
             await new Promise(resolve => setTimeout(resolve, 200));
         }

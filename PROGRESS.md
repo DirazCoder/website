@@ -71,6 +71,12 @@ Skipped/blocked items record the reason here.
 | 26 | PDF/Word uploads | BUILT (removed from skipped list) |
 | 27 | BUILT (removed from skipped list) |
 
+## Dependency upgrades (Dec 2026)
+
+| # | Item | Status | Notes |
+|---|------|--------|-------|
+| D1 | dompurify ^3.0.6 → ^3.5.2, pdf-parse ^1.1.1 → ^2.4.5, react/-dom 18.3.1 → 19.3.1, tailwindcss ^3.4.17 → ^4.3.5, unkernel 0.3.0-261208 → 0.3.0-261211 | done | dompurify: vendored `vendor/purify.min.js` refreshed from the new package (browser-verified: loads and still strips onerror). pdf-parse v2 is a class API — `extract-core.js` rewritten to `new PDFParse({data}).getText()` + `destroy()` (verified through the real server: text, 1 page, via CJS require). react 19.3.1: sheet.js and board.js bundles rebuilt (FortuneSheet peer `>= 18.2` and Excalidraw peer `^19` both accept 19); browser-verified: FortuneSheet mounts, cell edit + autosave round-trip, Excalidraw mounts, sticky (rect+bound text) + arrow render, all five editors still open from the library tiles. Tailwind 4: the CLI moved to the separate `@tailwindcss/cli` package (added as a devDependency); new `tailwind-input.css` (`@import "tailwindcss"` + `@source` for index.html and *.js) and `scripts/build-tailwind.sh` rebuild `vendor/tailwind.css` (55.6 KB vs 29.2 KB — v4 emits its theme variables; all utilities used by index.html verified present, including arbitrary values like `text-[10px]` and `bg-black/40`); browser layout spot-checked (flex layout, sidebar, welcome message). unkernel: server boots and serves normally. Also fixed pre-existing test rot found while greening the suite (all unrelated to the dependency bump): three test files still probed the removed `/api/plugins` route (upstream 3296c16) — now probe `/api/hardware` with a `safeJson` helper so plain-text 404s can't crash a probe; plusmenu counts still expected `web-search` (4→3, both assertions) and its stub called the click handler with no event (`event.detail`). Full suite green in groups: 44 + 66 + 26 pass, 0 fail, 2 skipped (network-dependent). |
+
 ## Bundle sizes (vendor/workspace/, built with esbuild 0.28.2, all self-hosted)
 
 | Bundle | Size | Contents |
