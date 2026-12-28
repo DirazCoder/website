@@ -2653,6 +2653,8 @@ const VizBlocks = (() => {
             position: relative;
             margin: 3px 0;
         }
+        ::highlight(chat-search) { background: rgba(250, 204, 21, 0.3); }
+        ::highlight(chat-search-current) { background: #facc15; color: #111; }
         /* the browser's own clear button doubled up with the close button */
         #chat-search-input::-webkit-search-cancel-button { display: none; }
         .message-content ul li::before {
@@ -5180,6 +5182,8 @@ const VizBlocks = (() => {
             _imageLightboxPreviousFocus: null,
             _answeredAskCards: new Set(),
             _queue: [],
+            _searchRanges: [],
+            _searchIndex: 0,
             maxHistory: 50,
             isTyping: false,
             abortController: null,
@@ -10922,7 +10926,13 @@ Please provide a detailed, well-structured response that directly addresses this
                         if (!input.dataset.searchBound) {
                             input.dataset.searchBound = '1';
                             input.addEventListener('input', () => this.searchMessages(input.value));
-                            input.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.toggleSearch(); });
+                            input.addEventListener('keydown', (e) => {
+                                if (e.key === 'Escape') this.toggleSearch();
+                                if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    this.showSearchMatch(this._searchIndex + (e.shiftKey ? -1 : 1));
+                                }
+                            });
                         }
                         this.searchMessages(input.value);
                     }
@@ -10938,23 +10948,44 @@ Please provide a detailed, well-structured response that directly addresses this
             searchMessages(query) {
                 this.clearSearchHighlights();
                 const countEl = document.getElementById('search-match-count');
-                const normalizedQuery = String(query || '').trim().toLowerCase();
-                if (!normalizedQuery) { if (countEl) countEl.textContent = ''; return; }
+                const needle = String(query || '').trim().toLowerCase();
+                if (!needle) { if (countEl) countEl.textContent = ''; return; }
 
-                let matchCount = 0;
-                const messages = document.querySelectorAll('.message-content');
-                messages.forEach(msg => {
-                    const text = msg.textContent;
-                    if (text.toLowerCase().includes(normalizedQuery)) {
-                        matchCount++;
-                        msg.closest('.chat-ai, .chat-user')?.classList.add('search-highlight');
+                for (const message of document.querySelectorAll('.message-content')) {
+                    const walker = document.createTreeWalker(message, NodeFilter.SHOW_TEXT);
+                    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                        if (!node.parentElement.checkVisibility()) continue;
+                        const text = node.data.toLowerCase();
+                        for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length)) {
+                            const range = new Range();
+                            range.setStart(node, at);
+                            range.setEnd(node, at + needle.length);
+                            this._searchRanges.push(range);
+                        }
                     }
-                });
-                if (countEl) countEl.textContent = matchCount ? `${matchCount} match${matchCount !== 1 ? 'es' : ''}` : 'No matches';
+                }
+                if (!this._searchRanges.length) { if (countEl) countEl.textContent = 'No matches'; return; }
+                // Highlight ranges leave the message DOM alone, so buttons and cards keep working.
+                if (window.Highlight) CSS.highlights.set('chat-search', new Highlight(...this._searchRanges));
+                this.showSearchMatch(0);
+            },
+
+            showSearchMatch(index) {
+                const total = this._searchRanges.length;
+                if (!total) return;
+                this._searchIndex = (index + total) % total;
+                const range = this._searchRanges[this._searchIndex];
+                if (window.Highlight) CSS.highlights.set('chat-search-current', Object.assign(new Highlight(range), { priority: 1 }));
+                range.startContainer.parentElement?.scrollIntoView({ block: 'center' });
+                const countEl = document.getElementById('search-match-count');
+                if (countEl) countEl.textContent = `${this._searchIndex + 1} of ${total}`;
             },
 
             clearSearchHighlights() {
-                document.querySelectorAll('.search-highlight').forEach(el => el.classList.remove('search-highlight'));
+                this._searchRanges = [];
+                this._searchIndex = 0;
+                window.CSS?.highlights?.delete('chat-search');
+                window.CSS?.highlights?.delete('chat-search-current');
             },
 
             showToast(message, type = 'info') {
