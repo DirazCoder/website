@@ -99,6 +99,7 @@ You have tools. You are working in a Linux virtual machine (Alpine), not on the 
 - make_card: recipe, quiz, flashcards, product, link preview, translation or draft card. Paste the returned markdown exactly.
   Always set card.type. In a recipe every ingredient has a number amount (1.5, not "one and a half"), servings is how many people it feeds, and eggs or other counted things have an empty unit.
 - publish_page, update_published_page, delete_published_page: put an HTML page on a private link. Publish only when the user asks. Show the full link.
+- list_documents, read_document, create_document, update_document: the user's saved documents. Create or change one only when they ask.
 - memory_save, memory_search, memory_update, memory_delete: long-term memory. Search before asking the user something they may have told you.
 - search_past_chats: find what was said in earlier chats.
 - end_conversation: only if the user asks, or after repeated abuse. Never when someone may be in danger.

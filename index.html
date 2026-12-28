@@ -11308,16 +11308,19 @@ Please provide a detailed, well-structured response that directly addresses this
                                         read_file:'📄', write_file:'✏️', edit_file:'✏️', list_files:'📂', delete_file:'🗑️',
                                         run_command:'⚡', present_files:'📤', grep:'🔍', glob:'🗂️', web_search:'🔎',
                                         web_fetch:'🌐', view_image:'🖼️', screenshot_page:'📸', load_skill:'📘',
-                                        spawn_agent:'🤖'
+                                        spawn_agent:'🤖', list_documents:'🗂️', read_document:'📄', create_document:'📝',
+                                        update_document:'✏️'
                                     };
                                     const toolVerbs = {
                                         read_file:'Read', write_file:'Wrote', edit_file:'Edited', list_files:'Listed',
                                         delete_file:'Deleted', run_command:'Ran', present_files:'Presented', grep:'Searched code',
                                         glob:'Globbed', web_search:'Searched', web_fetch:'Fetched', view_image:'Viewed',
-                                        screenshot_page:'Screenshot', load_skill:'Loaded skill', spawn_agent:'Sub-agent'
+                                        screenshot_page:'Screenshot', load_skill:'Loaded skill', spawn_agent:'Sub-agent', list_documents:'Listed documents',
+                                        read_document:'Read document', create_document:'Created document',
+                                        update_document:'Updated document'
                                     };
                                     const arg = json.args?.path || json.args?.command || json.args?.query || json.args?.url
-                                        || json.args?.pattern || json.args?.name || json.args?.task
+                                        || json.args?.pattern || json.args?.name || json.args?.task || json.args?.title
                                         || (json.tool === 'present_files' ? json.args?.files?.map(file => file?.path).filter(Boolean).join(', ') : '');
                                     const command = String(json.args?.command || '');
                                     const description = typeof json.args?.description === 'string' ? json.args.description.trim() : '';
