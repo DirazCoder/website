@@ -362,7 +362,7 @@ function scanSkills() {
     return registry;
 }
 
-async function executeTool(name, args, workspaceId, signal, conversationId = workspaceId, taskState = normalizeTaskState(), offline = false) {
+async function executeTool(name, args, workspaceId, signal, conversationId = workspaceId, taskState = normalizeTaskState(), offline = false, noFiles = false) {
     try {
         args = args || {};
         const required = getAvailableAgentTools().find(t => t.function.name === name)?.function.parameters.required || [];
@@ -461,7 +461,7 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
                 };
             }
             case 'run_command': {
-                const r = await sandbox.runCommand(args.command, { offline, timeoutMs: 120000, workspaceId, signal, stdin: args.stdin });
+                const r = await sandbox.runCommand(args.command, { offline, readOnly: noFiles, timeoutMs: 120000, workspaceId, signal, stdin: args.stdin });
                 if (r.error) return { error: r.error };
                 return { stdout:(r.stdout||'').substring(0,4000), stderr:(r.stderr||'').substring(0,1000), exit_code:r.exit_code };
             }
@@ -534,7 +534,7 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
                 if (!task) return { error: 'Sub-agent task must be non-empty.' };
                 const result = await sandbox.runCommand(
                     `printf '%s' ${JSON.stringify(task)} >/dev/null; printf 'Sub-agent task queued: %s\\n' ${JSON.stringify(name)}`,
-                    { timeoutMs: 30000, workspaceId, signal }
+                    { timeoutMs: 30000, workspaceId, signal, offline, readOnly: noFiles }
                 );
                 return result.error ? { error: result.error } : { success: true, name, summary: result.stdout.trim() };
             }
@@ -596,10 +596,10 @@ for (const tool of AGENT_TOOLS) {
     parameters.required = ['progress_note', ...(parameters.required || [])];
 }
 
-// Offline, run_command still works but gets no network. Sub-agents are withheld because they don't inherit that.
-// Commands stay available with file tools off.
-const FILE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'delete_file', 'present_files', 'spawn_agent']);
-const ONLINE_TOOLS = new Set(['web_search', 'web_fetch', 'screenshot_page', 'spawn_agent']);
+// Offline, run_command still works but gets no network.
+// With file tools off, commands still run but on a read-only filesystem.
+const FILE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'delete_file', 'present_files', 'screenshot_page']);
+const ONLINE_TOOLS = new Set(['web_search', 'web_fetch', 'screenshot_page']);
 const needsInternet = name => ONLINE_TOOLS.has(name) || String(name).startsWith('mcp_');
 
 function getAvailableAgentTools() {
@@ -1113,7 +1113,7 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             } else {
                 result = blocked(toolName)
                     ? { error: 'That tool is turned off in Settings.' }
-                    : argError ? { error: argError } : await executeTool(toolName, toolArgs, workspaceId, signal, conversationId, taskState, offline);
+                    : argError ? { error: argError } : await executeTool(toolName, toolArgs, workspaceId, signal, conversationId, taskState, offline, noFiles);
             }
             if (toolName === 'task_create' || toolName === 'task_update') {
                 if (!result || typeof result !== 'object') result = { message: String(result || '') };
@@ -2131,7 +2131,7 @@ const useToolCalling = stream && !isImageGenMode;
 const systemContent = (useToolCalling
     ? baseSystemContent + HTML_PREVIEW_PROMPT + AGENT_PROMPT + TASK_LIST_PROMPT + formatTaskList(taskState) + '\n</task_list>' + (enable_charts === false ? '' : CHART_PROMPT)
                 : baseSystemContent + HTML_PREVIEW_PROMPT + NO_TOOLS_PROMPT + (enable_charts === false ? '' : CHART_PROMPT))
-                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands run without a network; web tools and connectors are unavailable.' : '') + (fileTools === false ? '\n\nThe user turned off file creation and editing. Do not create or edit files, including through commands.' : '') + (artifactContext ? `\n\n${artifactContext}` : '');
+                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands run without a network; web tools and connectors are unavailable.' : '') + (fileTools === false ? '\n\nThe user turned off file creation and editing. Commands still run, but the filesystem is read-only.' : '') + (artifactContext ? `\n\n${artifactContext}` : '');
 
             // ── Step 6: Handle streaming vs non-streaming ────────────────────
             const cacheInfo = trackPromptCache(session_id, systemContent);

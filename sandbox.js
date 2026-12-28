@@ -329,11 +329,20 @@ async function readProcessOutput(stream, limit) {
     return Buffer.concat(chunks).toString('utf8');
 }
 
-// A fresh network namespace has no route out. no_new_privs stops sudo from climbing back into
-// the real one. If any step is unsupported the command fails, so it never runs online by accident.
-const OFFLINE_ARGS = ['-n', 'su', 'user', '-s', '/bin/sh', '-c', 'exec setpriv --nnp sh -c "$0"'];
+// Restrictions are applied as root inside private namespaces, then dropped to the normal user.
+// A new network namespace has no route out; read-only remounts block every file change.
+// no_new_privs stops sudo from undoing either. Any failed step fails the command.
+const REMOUNT_READ_ONLY = `awk '$3 !~ /^(proc|sysfs|devpts|cgroup2?)$/ {print $2}' /proc/mounts | while read -r m; do mount -o remount,bind,ro "$m" || exit 1; done`;
+const DROP_USER = `exec su user -s /bin/sh -c 'exec setpriv --nnp sh -c "$0"' "$0"`;
 
-async function run(command, timeoutMs, workspaceId, signal, stdin, offline) {
+function commandArgv(command, { offline, readOnly }) {
+    if (!offline && !readOnly) return ['sh', ['-c', command]];
+    const script = readOnly ? `set -e\n${REMOUNT_READ_ONLY}\n${DROP_USER}` : DROP_USER;
+    const namespaces = [...(offline ? ['-n'] : []), ...(readOnly ? ['-m'] : [])];
+    return ['unshare', [...namespaces, 'sh', '-c', script, command]];
+}
+
+async function run(command, timeoutMs, workspaceId, signal, stdin, offline, readOnly) {
     if (signal?.aborted) return { stdout: '', stderr: '', exit_code: null, error: 'Command cancelled by user.', cancelled: true };
     let runtime;
     try {
@@ -346,13 +355,11 @@ async function run(command, timeoutMs, workspaceId, signal, stdin, offline) {
         const cwd = await ensureWorkspace(runtime.vm, workspaceId);
         const timeoutSignal = AbortSignal.timeout(timeoutMs);
         const spawnSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
-        const [file, args] = offline
-            ? ['unshare', [...OFFLINE_ARGS, String(command)]]
-            : ['sh', ['-c', String(command)]];
+        const [file, args] = commandArgv(String(command), { offline, readOnly });
         const process = await runtime.vm.spawn(file, args, {
             pty: false,
             cwd,
-            user: offline ? 'root' : 'user',
+            user: offline || readOnly ? 'root' : 'user',
             signal: spawnSignal
         });
         let terminationCause = null;
@@ -459,7 +466,7 @@ async function run(command, timeoutMs, workspaceId, signal, stdin, offline) {
     }
 }
 
-function runCommand(command, { timeoutMs = 120000, workspaceId = 'default', signal, stdin, offline = false } = {}) {
+function runCommand(command, { timeoutMs = 120000, workspaceId = 'default', signal, stdin, offline = false, readOnly = false } = {}) {
     if (stdin !== undefined && typeof stdin !== 'string') {
         return Promise.reject(new Error('Command stdin must be a string'));
     }
@@ -469,7 +476,7 @@ function runCommand(command, { timeoutMs = 120000, workspaceId = 'default', sign
     if (signal?.aborted) {
         return Promise.resolve({ stdout: '', stderr: '', exit_code: null, error: 'Command cancelled by user.', cancelled: true });
     }
-    return enqueue(workspaceId, async () => run(command, timeoutMs, workspaceId, signal, stdin, offline));
+    return enqueue(workspaceId, async () => run(command, timeoutMs, workspaceId, signal, stdin, offline, readOnly));
 }
 
 function execArgs(command, args = [], options = {}) {
