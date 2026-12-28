@@ -88,7 +88,7 @@ process.on('unhandledRejection', (reason, promise) => {
 // Available models (configurable via client)
 const AVAILABLE_MODELS = {
         // Google AI
-        'gemini':      { id: 'gemini-3.5-flash-lite',                          provider: 'google', apiUrl: 'generativelanguage.googleapis.com', apiPath: '/v1beta/openai/chat/completions', supportsThinking: false, supportsVision: true, maxTokens: 65536, ctxLimit: 32768, defaultTemperature: 0.7 },
+        'gemini':      { id: 'gemini-4-hydrogen',                          provider: 'google', apiUrl: 'generativelanguage.googleapis.com', apiPath: '/v1beta/openai/chat/completions', supportsThinking: false, supportsVision: true, maxTokens: 65536, ctxLimit: 32768, defaultTemperature: 0.7 },
         // Fast models
         'minimax':     { id: 'minimaxai/minimax-m3.1-flash',                   supportsThinking: false, supportsVision: true, maxTokens: 16384, ctxLimit: 40000, defaultTemperature: 1, seed: 0 },
         // Reasoning / thinking models
@@ -190,7 +190,7 @@ setInterval(() => {
  */
 
 // Model timeout configuration - prevents ReDoS attacks
-const LONG_TIMEOUT_MODELS = new Set(['z-ai/glm-5.3-flash', 'gemini-3.5-flash-lite']);
+const LONG_TIMEOUT_MODELS = new Set(['z-ai/glm-5.3-flash', 'gemini-4-hydrogen']);
 function getModelTimeout(modelId) {
     // Use exact match from Set instead of includes() to prevent ReDoS
     return LONG_TIMEOUT_MODELS.has(modelId) ? 120000 : 90000;
