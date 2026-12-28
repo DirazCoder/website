@@ -1821,7 +1821,7 @@ const VizBlocks = (() => {
             cursor: pointer;
         }
         .image-lightbox-close:hover,
-        .image-lightbox-close:focus-visible { background: #333; outline: 2px solid #67e8f9; }
+        .image-lightbox-close:focus-visible { background: #333; outline: 2px solid var(--app-accent); }
         .image-lightbox-caption {
             position: static;
             grid-column: 1;
@@ -2523,15 +2523,19 @@ const VizBlocks = (() => {
 
         /* Focus rings for accessibility */
         *:focus-visible {
-            outline: 2px solid var(--neon-cyan);
+            outline: 2px solid var(--app-accent);
             outline-offset: 2px;
         }
 
-        button:focus-visible,
-        input:focus-visible,
-        textarea:focus-visible {
-            box-shadow: 0 0 0 3px rgba(0, 243, 255, 0.3);
+        /* Text fields: a quiet border change instead of a ring. */
+        textarea:focus-visible,
+        input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]):focus-visible {
+            outline: none;
+            border-color: #777;
         }
+
+        /* Borderless fields inside a box light up the box. */
+        .project-composer:focus-within { border-color: #777; }
 
         /* ARIA labels support */
         [aria-label] {
