@@ -1,0 +1,156 @@
+/* Shell styles: sidebar and app navigation. Flat design per DESIGN.md. */
+
+.sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--app-border-soft);
+}
+
+.sidebar-header h4 {
+    font: 600 14px/1.2 var(--app-font);
+    color: var(--app-text);
+}
+
+#conversations-sidebar {
+    background: var(--app-surface);
+    border-right: 1px solid var(--app-border);
+    backdrop-filter: none;
+    box-shadow: none;
+}
+
+.sidebar-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.sidebar-new {
+    margin: 12px 12px 4px;
+    padding: 9px 14px;
+    font: 500 13px/1.2 var(--app-font);
+    color: var(--app-text-2);
+    background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius);
+    text-align: left;
+    cursor: pointer;
+}
+
+.sidebar-new:hover { background: var(--app-surface-hover); color: #fff; }
+
+.sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px;
+}
+
+.sidebar-nav:empty { display: none; }
+
+.sidebar-link {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    font: 400 13px/1.2 var(--app-font);
+    color: var(--app-muted);
+    background: transparent;
+    border: 0;
+    border-radius: var(--app-radius);
+    text-align: left;
+    cursor: pointer;
+}
+
+.sidebar-link:hover { background: var(--app-surface-hover); color: #fff; }
+.sidebar-link .sidebar-link-hint { margin-left: auto; font-size: 11px; color: var(--app-muted); }
+
+.sidebar-section-label {
+    padding: 10px 16px 4px;
+    font: 600 11px/1.2 var(--app-font);
+    color: var(--app-muted);
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.sidebar-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 12px 8px;
+    padding: 8px 10px;
+    background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius-md);
+}
+
+.sidebar-search:focus-within { border-color: #777; }
+
+.sidebar-search input {
+    min-width: 0;
+    flex: 1;
+    background: transparent;
+    border: 0;
+    outline: none;
+    font: 400 13px/1.2 var(--app-font);
+    color: var(--app-text-2);
+}
+
+#conversations-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 8px 8px;
+}
+
+.conversation-item {
+    display: block;
+    padding: 8px 10px;
+    margin-bottom: 2px;
+    border: 0;
+    border-radius: var(--app-radius);
+    cursor: pointer;
+}
+
+.conversation-item:hover { background: var(--app-surface-hover); }
+
+.conversation-item.active { background: #343434; }
+
+.conversation-item .conversation-title {
+    font: 400 13px/1.3 var(--app-font);
+    color: var(--app-text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.conversation-item .conversation-date {
+    font: 400 11px/1.3 var(--app-font);
+    color: var(--app-muted);
+    margin-top: 2px;
+}
+
+.conversation-item .delete-conversation-btn {
+    font: 400 11px/1.2 var(--app-font);
+    color: var(--app-muted);
+    background: transparent;
+    border: 0;
+    padding: 2px 4px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.conversation-item .delete-conversation-btn:hover { color: var(--app-danger); background: transparent; }
+
+.sidebar-empty {
+    padding: 16px;
+    font: 400 12px/1.5 var(--app-font);
+    color: var(--app-muted);
+}
+
+@media (max-width: 640px) {
+    #conversations-sidebar { width: min(280px, 85vw) !important; }
+}

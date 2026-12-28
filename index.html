@@ -21,6 +21,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
     <script src="artifact-core.js"></script>
     <script src="store-client.js"></script>
+    <script src="shell.js"></script>
+    <link rel="stylesheet" href="shell.css">
 <script>
 const MATHJAX_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js';
 const MATH_SOURCE_PATTERN = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?!\$)(?:\\.|[^\\$\n])+(?<!\\)\$(?!\$)/;
@@ -3728,26 +3730,24 @@ const VizBlocks = (() => {
             <section id="comms" class="section absolute inset-0 flex flex-col p-4 overflow-hidden">
                 <!-- Conversations Sidebar -->
                 <div id="conversations-sidebar" class="absolute left-0 top-0 bottom-0 w-64 glass-panel z-20 transform -translate-x-full transition-transform duration-300 overflow-hidden flex flex-col">
-                    <div class="p-4 border-b border-cyan-400/20 flex items-center justify-between">
-                        <h4 class="text-cyan-400 font-bold text-sm">Conversations</h4>
-                        <button id="close-sidebar" class="text-gray-500 hover:text-cyan-400">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <div class="sidebar-header">
+                        <h4>Chats</h4>
+                        <button id="close-sidebar" type="button" aria-label="Close sidebar" class="text-gray-500 hover:text-gray-200" style="width:32px;height:32px;font-size:20px;line-height:1;border-radius:8px">
+                            <svg class="w-4 h-4 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                         </button>
                     </div>
-                    <div class="px-3 py-2">
-                        <label class="sr-only" for="conversation-search-input">Search conversations</label>
-                        <div class="flex items-center gap-2 rounded-lg border border-cyan-400/20 bg-black/30 px-2 py-1.5 focus-within:border-cyan-400/50">
-                            <svg aria-hidden="true" class="w-3.5 h-3.5 shrink-0 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-4.34-4.34M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg>
-                            <input id="conversation-search-input" type="search" placeholder="Search conversations..." class="min-w-0 flex-1 bg-transparent text-xs text-gray-300 placeholder-gray-600 focus:outline-none">
+                    <div class="sidebar-body">
+                        <button id="new-conversation" type="button" class="cyber-btn sidebar-new">New chat</button>
+                        <nav id="sidebar-nav" class="sidebar-nav" aria-label="Main"></nav>
+                        <div class="sidebar-section-label">Recent</div>
+                        <div class="sidebar-search">
+                            <svg aria-hidden="true" class="w-3.5 h-3.5 shrink-0" style="color:var(--app-muted)" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-4.34-4.34M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg>
+                            <label class="sr-only" for="conversation-search-input">Search conversations</label>
+                            <input id="conversation-search-input" type="search" placeholder="Search chats...">
                         </div>
-                    </div>
-                    <div id="conversations-list" class="flex-1 overflow-y-auto p-2">
-                        <!-- Conversations loaded here -->
-                    </div>
-                    <div class="p-4 border-t border-cyan-400/20">
-                        <button id="new-conversation" class="cyber-btn w-full text-xs py-2">
-                            + New Conversation
-                        </button>
+                        <div id="conversations-list" class="conversations-list">
+                            <!-- Conversations loaded here -->
+                        </div>
                     </div>
                 </div>
 
@@ -6955,7 +6955,7 @@ const VizBlocks = (() => {
                 })();
 
                 if (conversations.length === 0) {
-                    list.innerHTML = '<div class="text-xs text-gray-500 p-2">No saved conversations</div>';
+                    list.innerHTML = '<div class="sidebar-empty">No chats yet. Start one with New chat above.</div>';
                     return;
                 }
 
@@ -6964,19 +6964,19 @@ const VizBlocks = (() => {
                     String(conv.title || '').toLocaleLowerCase().includes(query)
                 );
                 if (!matches.length) {
-                    list.innerHTML = '<div class="text-xs text-gray-500 p-2">No matching conversations</div>';
+                    list.innerHTML = '<div class="sidebar-empty">No matching chats.</div>';
                     return;
                 }
 
                 list.innerHTML = matches.map(conv => `
-                    <div class="conversation-item p-2 hover:bg-cyan-400/10 cursor-pointer border-b border-cyan-400/10 ${conv.id === this.currentConversationId ? 'bg-cyan-400/20' : ''}"
+                    <div class="conversation-item ${conv.id === this.currentConversationId ? 'active' : ''}"
                          data-conv-id="${conv.id}">
                         <div class="flex items-center gap-2">
-                            <div class="text-sm text-cyan-400 truncate flex-1">${this.escapeHtml(conv.title || 'Untitled conversation')}</div>
-                            <button type="button" class="delete-conversation-btn text-xs text-gray-500 hover:text-red-400"
+                            <div class="conversation-title truncate flex-1">${this.escapeHtml(conv.title || 'Untitled conversation')}</div>
+                            <button type="button" class="delete-conversation-btn"
                                     data-conv-id="${conv.id}" aria-label="Delete conversation">Delete</button>
                         </div>
-                        <div class="text-xs text-gray-500">${new Date(conv.timestamp).toLocaleDateString()}</div>
+                        <div class="conversation-date">${new Date(conv.timestamp).toLocaleDateString()}</div>
                     </div>
                 `).join('');
 
