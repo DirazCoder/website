@@ -6869,6 +6869,7 @@ const VizBlocks = (() => {
                 // Update or add
                 const existingIndex = conversations.findIndex(c => c.id === conversation.id);
                 if (existingIndex >= 0) {
+                    Object.assign(conversation, { ...conversations[existingIndex], ...conversation });
                     conversations[existingIndex] = conversation;
                 } else {
                     conversations.unshift(conversation);

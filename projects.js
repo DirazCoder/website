@@ -253,9 +253,31 @@
         const addChatBtn = mkButton('Add current chat', () => addCurrentChat(project));
         const deleteBtn = mkButton('Delete project', () => deleteProject(project));
         deleteBtn.style.color = 'var(--app-danger)';
-        actions.append(renameBtn, addChatBtn, deleteBtn);
+        actions.append(renameBtn, deleteBtn);
 
-        contentEl.append(back, heading, actions);
+        const head = document.createElement('div');
+        head.className = 'project-head';
+        head.append(heading, actions);
+
+        const main = document.createElement('div');
+        const side = document.createElement('aside');
+        side.className = 'project-side';
+        const columns = document.createElement('div');
+        columns.className = 'project-columns';
+        columns.append(main, side);
+        contentEl.append(back, head, columns);
+
+        const composer = document.createElement('div');
+        composer.className = 'project-composer';
+        const prompt = document.createElement('textarea');
+        prompt.placeholder = 'Start a chat in this project';
+        prompt.setAttribute('aria-label', 'Start a chat in this project');
+        const start = () => startChat(project, prompt.value);
+        prompt.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); start(); }
+        });
+        composer.append(prompt, mkButton('Send', start));
+        main.appendChild(composer);
 
         // Custom instructions
         const instructionsLabel = document.createElement('div');
@@ -270,28 +292,31 @@
         saveRow.className = 'project-button-row';
         const saveBtn = mkButton('Save instructions', () => saveInstructions(project, textarea));
         saveRow.appendChild(saveBtn);
-        contentEl.append(instructionsLabel, textarea, saveRow);
+        side.append(instructionsLabel, textarea, saveRow);
 
         // Chats
         const chatsLabel = document.createElement('div');
         chatsLabel.className = 'projects-section';
         chatsLabel.textContent = `Chats (${chats.length})`;
-        contentEl.appendChild(chatsLabel);
+        main.appendChild(chatsLabel);
         if (!chats.length) {
-            contentEl.appendChild(statusNode('No chats in this project yet. Use "Add current chat" or the chat "..." menu.'));
+            main.appendChild(statusNode('No chats yet. Type above to start one.'));
         } else {
-            for (const chat of chats) contentEl.appendChild(chatRow(chat));
+            for (const chat of chats) main.appendChild(chatRow(chat));
+        }
+        main.appendChild(addChatBtn);
+        {
         }
 
         // Files: artifacts from this project's chats
-        const files = chats.flatMap(chat => Array.isArray(chat?.artifacts) ? chat.artifacts : [])
+        const files = chats.flatMap(chat => (Array.isArray(chat?.artifacts) ? chat.artifacts : []).map(a => a && { ...a, chatId: chat.id }))
             .filter(artifact => artifact && artifact.id);
         const filesLabel = document.createElement('div');
         filesLabel.className = 'projects-section';
         filesLabel.textContent = `Files (${files.length})`;
-        contentEl.appendChild(filesLabel);
+        side.appendChild(filesLabel);
         if (!files.length) {
-            contentEl.appendChild(statusNode('No files yet. Artifacts created in this project\'s chats appear here.'));
+            side.appendChild(statusNode('No files yet. Artifacts created in this project\'s chats appear here.'));
         } else {
             const grid = document.createElement('div');
             grid.className = 'library-grid';
@@ -306,11 +331,26 @@
                 title.className = 'library-item-title';
                 title.textContent = String(artifact.title || 'Untitled artifact');
                 card.append(preview, title);
-                card.addEventListener('click', () => openChatArtifact(chat.id, artifact.id));
+                card.addEventListener('click', () => openChatArtifact(artifact.chatId, artifact.id));
                 grid.appendChild(card);
             }
-            contentEl.appendChild(grid);
+            side.appendChild(grid);
         }
+    }
+
+    function startChat(project, value) {
+        const text = String(value || '').trim();
+        const comms = getComms();
+        const input = document.getElementById('chat-input');
+        if (!text || !comms || !input) return;
+        close();
+        document.getElementById('new-conversation')?.click();
+        // Create and link the chat before sending, so later saves keep the link.
+        comms.currentConversationId = 'conv-' + Date.now();
+        comms.saveConversation(true);
+        linkChat(comms.currentConversationId, project.id);
+        input.value = text;
+        comms.send();
     }
 
     function chatRow(chat) {
