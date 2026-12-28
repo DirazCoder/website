@@ -565,7 +565,7 @@ const VizBlocks = (() => {
         [data-theme="amber"] { --neon-primary: var(--neon-amber); --neon-secondary: #ff6d00; }
         [data-theme="purple"] { --neon-primary: var(--neon-purple); --neon-secondary: #ff00aa; }
 
-        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        @layer base { * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; } }
 
         html, body {
             height: 100%; height: 100dvh;
