@@ -147,18 +147,24 @@ test('board ops: shapes, arrows, text, update, delete', async () => {
         { op: 'add_element', kind: 'text', x: 50, y: 40, text: 'Flow diagram' }
     ]});
     const elements = store.getFile(created.file.id).content.elements;
-    assert.equal(elements.length, 4);
-    assert.equal(elements[2].type, 'arrow');
+    assert.equal(elements.length, 5, 'sticky = rect + bound text');
+    assert.equal(elements[0].type, 'rectangle');
+    assert.equal(elements[0].backgroundColor, '#fff3bf');
+    assert.equal(elements[1].type, 'text');
+    assert.equal(elements[1].text, 'Idea');
+    assert.equal(elements[1].containerId, elements[0].id);
+    assert.equal(elements[2].type, 'rectangle');
+    assert.equal(elements[3].type, 'arrow');
     const read = await run('lib_read_file', { id: created.file.id });
     const idLine = read.content.split('\n').find(l => l.includes('Idea'));
     const elementId = idLine.split(' | ')[0];
     const moved = await run('lib_edit_file', { id: created.file.id, ops: [
         { op: 'update_element', id: elementId, x: 400, y: 300 },
-        { op: 'delete_element', id: elements[1].id }
+        { op: 'delete_element', id: elements[2].id }
     ]});
     assert.equal(moved.file.version, 3);
     const after = store.getFile(created.file.id).content.elements;
-    assert.equal(after.length, 3);
+    assert.equal(after.length, 4);
     assert.equal(after.find(e => e.id === elementId).x, 400);
 });
 

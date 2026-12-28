@@ -42,14 +42,52 @@ for (const name of names) {
         platform: 'browser',
         target: ['chrome110', 'firefox110', 'safari16'],
         outfile: path.join(outDir, `${name}.js`),
+        conditions: ['browser', 'production'],
         minify: true,
         legalComments: 'none',
         logLevel: 'info'
     });
     built++;
+    // Excalidraw appends its esm.sh CDN fallback to every font URL list even
+    // when EXCALIDRAW_ASSET_PATH is set. We self-host everything: strip the
+    // fallback push so no request ever leaves this origin.
+    if (name === 'board') {
+        const bundlePath = path.join(outDir, 'board.js');
+        const before = fs.readFileSync(bundlePath, 'utf8');
+        const patched = before.replace(
+            /return r\.push\(new URL\(t,[A-Za-z_$][\w$]*\.ASSETS_FALLBACK_URL\)\),r\}/g,
+            'return r}');
+        if (patched === before) throw new Error('board.js: CDN fallback strip pattern did not match');
+        fs.writeFileSync(bundlePath, patched);
+    }
     const kb = (fs.statSync(path.join(outDir, `${name}.js`)).size / 1024).toFixed(1);
     console.log(`✓ ${name}.js ${kb} KB`);
 }
+
+// Excalidraw's stylesheet references its own woff2 fonts: copy the fonts and
+// emit a rewritten board.css so everything is served from vendor/ (no CDN).
+function copyExcalidrawAssets() {
+    const pkg = path.join(root, 'node_modules', '@excalidraw', 'excalidraw', 'dist', 'prod');
+    const fontSrc = path.join(pkg, 'fonts');
+    // Served at /vendor/workspace/excalidraw-assets/ (window.EXCALIDRAW_ASSET_PATH).
+    const fontDest = path.join(outDir, "excalidraw-assets", "fonts");
+    fs.rmSync(fontDest, { recursive: true, force: true });
+    fs.mkdirSync(fontDest, { recursive: true });
+    const copyDir = (src, dest) => {
+        for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+            const from = path.join(src, entry.name);
+            const to = path.join(dest, entry.name);
+            if (entry.isDirectory()) { fs.mkdirSync(to, { recursive: true }); copyDir(from, to); }
+            else fs.copyFileSync(from, to);
+        }
+    };
+    copyDir(fontSrc, fontDest);
+    const css = fs.readFileSync(path.join(pkg, 'index.css'), 'utf8')
+        .replace(/url\(["']?\.\/fonts\//g, 'url("excalidraw-assets/fonts/');
+    fs.writeFileSync(path.join(outDir, 'board.css'), css);
+    console.log('✓ board.css + fonts/excalidraw (self-hosted)');
+}
+copyExcalidrawAssets();
 
 // License notices for everything bundled so far.
 const notices = [

@@ -676,7 +676,27 @@
 
         board: {
             add_element(content, op) {
-                content.elements.push(buildBoardElement(op));
+                if (String(op.kind || op.type) === 'sticky') {
+                    // Excalidraw 0.18 has no native sticky: a tinted rounded
+                    // rectangle with bound text reads the same on the board.
+                    const rect = buildBoardElement({ ...op, kind: 'rectangle' });
+                    rect.backgroundColor = STICKY_COLORS.includes(op.color) ? op.color : STICKY_COLORS[0];
+                    rect.fillStyle = 'solid';
+                    rect.roundness = { type: 3 };
+                    const text = buildBoardElement({
+                        ...op, kind: 'text', x: rect.x + 10, y: rect.y + Math.round(rect.height / 2 - 14),
+                        w: Math.max(60, rect.width - 20), h: 28
+                    });
+                    text.containerId = rect.id;
+                    text.width = Math.max(60, rect.width - 20);
+                    text.height = 28;
+                    text.textAlign = 'center';
+                    text.verticalAlign = 'top';
+                    rect.boundElements = [{ id: text.id, type: 'text' }];
+                    content.elements.push(rect, text);
+                } else {
+                    content.elements.push(buildBoardElement(op));
+                }
                 return true;
             },
             update_element(content, op) {
