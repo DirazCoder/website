@@ -20,6 +20,8 @@
     <!-- DOMPurify — XSS sanitisation -->
     <script src="vendor/purify.min.js"></script>
     <script src="artifact-core.js"></script>
+    <script src="files-core.js"></script>
+    <script src="workspace.js"></script>
     <script src="store-client.js"></script>
     <script src="shell.js"></script>
     <script src="search.js"></script>
@@ -50,6 +52,7 @@
     <link rel="stylesheet" href="cards.css">
     <link rel="stylesheet" href="publish.css">
     <link rel="stylesheet" href="documents.css">
+    <link rel="stylesheet" href="workspace.css">
     <link rel="stylesheet" href="connectors.css">
     <link rel="stylesheet" href="contentpanel.css">
 <script>
@@ -11298,16 +11301,16 @@ Please provide a detailed, well-structured response that directly addresses this
                                         read_file:'📄', write_file:'✏️', edit_file:'✏️', list_files:'📂', delete_file:'🗑️',
                                         run_command:'⚡', present_files:'📤', grep:'🔍', glob:'🗂️', web_search:'🔎',
                                         web_fetch:'🌐', view_image:'🖼️', screenshot_page:'📸', load_skill:'📘',
-                                        spawn_agent:'🤖', list_documents:'🗂️', read_document:'📄', create_document:'📝',
-                                        update_document:'✏️'
+                                        spawn_agent:'🤖', lib_list_files:'🗂️', lib_read_file:'📄', lib_create_file:'📝',
+                                        lib_edit_file:'✏️'
                                     };
                                     const toolVerbs = {
                                         read_file:'Read', write_file:'Wrote', edit_file:'Edited', list_files:'Listed',
                                         delete_file:'Deleted', run_command:'Ran', present_files:'Presented', grep:'Searched code',
                                         glob:'Globbed', web_search:'Searched', web_fetch:'Fetched', view_image:'Viewed',
-                                        screenshot_page:'Screenshot', load_skill:'Loaded skill', spawn_agent:'Sub-agent', list_documents:'Listed documents',
-                                        read_document:'Read document', create_document:'Created document',
-                                        update_document:'Updated document'
+                                        screenshot_page:'Screenshot', load_skill:'Loaded skill', spawn_agent:'Sub-agent', lib_list_files:'Listed files',
+                                        lib_read_file:'Read file', lib_create_file:'Created file',
+                                        lib_edit_file:'Edited file'
                                     };
                                     const arg = json.args?.path || json.args?.command || json.args?.query || json.args?.url
                                         || json.args?.pattern || json.args?.name || json.args?.task || json.args?.title
@@ -11392,6 +11395,12 @@ Please provide a detailed, well-structured response that directly addresses this
                                     }
                                     if (json.tool === 'present_files') {
                                         this._completePresentFiles(messageDiv, json.id, json.result || {});
+                                    }
+                                    // Workspace file cards + live editor sync for AI file edits.
+                                    if (['lib_create_file', 'lib_edit_file'].includes(json.tool)) {
+                                        try {
+                                            window.Workspace?.handleToolResult(json.tool, json.result, messageDiv);
+                                        } catch (e) { console.error('[Workspace] tool result hook failed:', e); }
                                     }
                                 } else if (json.type === 'task_state') {
                                     this._acceptTaskState(json.task_state, messageDiv);

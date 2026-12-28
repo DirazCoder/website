@@ -30,6 +30,7 @@ const WeatherCore = require('./weather-core');
 const SportsCore = require('./sports-core');
 const CardsCore = require('./cards-core');
 const DocumentsCore = require('./documents-core');
+const FilesCore = require('./files-core');
 const ExtractCore = require('./extract-core');
 const crypto = require('node:crypto');
 
@@ -391,6 +392,98 @@ function scanSkills() {
     return registry;
 }
 
+// Workspace file tools (the multi-editor library). Edits are version-checked
+// op batches: all-or-nothing, one new version per call.
+function runWorkspaceFileTool(store, name, args) {
+    if (name === 'lib_list_files') {
+        const type = FilesCore.FILE_TYPES.includes(args.type) ? args.type : null;
+        const text = String(args.query || '').trim().slice(0, 100);
+        const files = store.listFiles({ type, query: text || null, deleted: 'active' }).slice(0, 50)
+            .map(file => ({ id: file.id, type: file.type, title: file.title, version: file.version, updated_at: file.updated_at }));
+        return { files };
+    }
+    if (name === 'lib_create_file') {
+        const type = String(args.type || '');
+        if (!FilesCore.FILE_TYPES.includes(type)) {
+            return { error: 'type must be one of: ' + FilesCore.FILE_TYPES.join(', ') };
+        }
+        const title = String(args.title || '').trim().slice(0, 200);
+        if (!title) return { error: 'File title must be non-empty.' };
+        let content;
+        if (args.content && typeof args.content === 'object') {
+            content = FilesCore.normalizeContent(type, args.content);
+        } else {
+            content = FilesCore.createContent(type, title);
+            // Allow initial ops for the type (e.g. blocks / cells / slides).
+            if (Array.isArray(args.initial_ops) && args.initial_ops.length) {
+                const applied = FilesCore.applyOps(type, content, args.initial_ops);
+                if (!applied.ok) return { error: applied.error };
+                content = applied.content;
+            }
+        }
+        const size = JSON.stringify(content).length;
+        if (size > FilesCore.MAX_CONTENT_BYTES) return { error: 'File too large.' };
+        const file = store.createFile({ type, title, content });
+        return { file: { id: file.id, type: file.type, title: file.title, version: file.version } };
+    }
+
+    const file = store.getFile(String(args.id || ''));
+    if (!file) return { error: 'File not found. Use lib_list_files to get ids.' };
+    if (file.deleted_at) return { error: 'This file was deleted.' };
+
+    if (name === 'lib_read_file') {
+        const page = FilesCore.readPage(file.type, file.content, Number(args.offset) || 0);
+        return {
+            id: file.id,
+            type: file.type,
+            title: file.title,
+            version: file.version,
+            total_lines: page.total_lines,
+            next_offset: page.next_offset,
+            content: page.lines.join('\n')
+        };
+    }
+
+    // lib_edit_file
+    const ops = Array.isArray(args.ops) ? args.ops : null;
+    if (!ops || !ops.length) return { error: 'ops must be a non-empty array of targeted operations.' };
+    const baseVersion = args.base_version === undefined || args.base_version === null ? file.version : Number(args.base_version);
+    if (baseVersion !== file.version) {
+        return {
+            error: `Stale version: you read version ${baseVersion} but the file is at version ${file.version}. Re-read it with lib_read_file, then retry.`,
+            stale: true,
+            current_version: file.version
+        };
+    }
+    if (args.title !== undefined) {
+        const cleanTitle = String(args.title).trim().slice(0, 200);
+        if (!cleanTitle) return { error: 'File title must be non-empty.' };
+        const renamed = store.saveFile(file.id, { title: cleanTitle, base_version: file.version, source: 'ai', note: 'Renamed' });
+        if (renamed.error) return renamed;
+        if (renamed.conflict) return { error: `Stale version: the file is at version ${renamed.current_version}. Re-read it.`, stale: true, current_version: renamed.current_version };
+        file.version = renamed.file.version;
+    }
+    const applied = FilesCore.applyOps(file.type, file.content, ops);
+    if (!applied.ok) return { error: applied.error };
+    const size = JSON.stringify(applied.content).length;
+    if (size > FilesCore.MAX_CONTENT_BYTES) return { error: 'Edit would make the file too large.' };
+    const result = store.saveFile(file.id, {
+        content: applied.content,
+        base_version: file.version,
+        source: 'ai',
+        note: String(args.note || `${ops.length} operation(s)`)
+    });
+    if (result.error) return result;
+    if (result.conflict) {
+        return { error: `Stale version: the file is at version ${result.current_version}. Re-read it.`, stale: true, current_version: result.current_version };
+    }
+    return {
+        file: { id: result.file.id, type: result.file.type, title: result.file.title, version: result.file.version },
+        applied_ops: ops.length,
+        anchors: FilesCore.opAnchors(file.type, ops)
+    };
+}
+
 async function executeTool(name, args, workspaceId, signal, conversationId = workspaceId, taskState = normalizeTaskState(), offline = false, noFiles = false, subAgentOptions = null, sessionId = 'default') {
     try {
         args = args || {};
@@ -560,11 +653,11 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
                 if (!/^[a-f0-9]{32}$/.test(id)) return { error: 'Invalid page id.' };
                 return store.deletePage(id) ? { id, deleted: true } : { error: 'Page not found.' };
             }
-            case 'list_documents':
-            case 'read_document':
-            case 'create_document':
-            case 'update_document':
-                return DocumentsCore.runDocumentTool(store, name, args);
+            case 'lib_list_files':
+            case 'lib_read_file':
+            case 'lib_create_file':
+            case 'lib_edit_file':
+                return runWorkspaceFileTool(store, name, args);
             case 'make_card': {
                 const raw = args.card && typeof args.card === 'object' ? args.card : null;
                 if (!raw) return { error: 'make_card needs a card object with a type field.' };
@@ -781,10 +874,10 @@ const AGENT_TOOLS = [
     { type:'function', function:{ name:'publish_page', description:'Publish an HTML page with a private, unguessable link (32 random hex chars). Returns the URL. The page is served in a strict sandbox (no network, no access to this app or its API). Use update_published_page and delete_published_page with the returned id. Always show the user the full link.', parameters:{ type:'object', properties:{ content:{type:'string', description:'Full HTML document'}, content_type:{type:'string'} }, required:['content'] } } },
     { type:'function', function:{ name:'update_published_page', description:'Update the content of a previously published page (same link).', parameters:{ type:'object', properties:{ id:{type:'string'}, content:{type:'string'} }, required:['id','content'] } } },
     { type:'function', function:{ name:'delete_published_page', description:'Delete (unpublish) a published page. Its link stops working immediately.', parameters:{ type:'object', properties:{ id:{type:'string'} }, required:['id'] } } },
-    { type:'function', function:{ name:'list_documents', description:'List the user\'s saved documents (the Documents screen) with their ids and titles.', parameters:{ type:'object', properties:{}, required:[] } } },
-    { type:'function', function:{ name:'read_document', description:'Read one saved document. Long documents come in pages: call again with offset set to next_offset.', parameters:{ type:'object', properties:{ id:{type:'string'}, offset:{type:'integer'} }, required:['id'] } } },
-    { type:'function', function:{ name:'create_document', description:'Save a new markdown document to the user\'s Documents screen, when they ask to put something in a document.', parameters:{ type:'object', properties:{ title:{type:'string'}, content:{type:'string', description:'Markdown'} }, required:['title','content'] } } },
-    { type:'function', function:{ name:'update_document', description:'Edit a saved document. Read it first. Use exactly one of: old_string + new_string (replace one unique passage), append (add to the end), or content (replace everything, short documents only). The previous version is kept as a backup document.', parameters:{ type:'object', properties:{ id:{type:'string'}, title:{type:'string'}, old_string:{type:'string'}, new_string:{type:'string'}, append:{type:'string'}, content:{type:'string'} }, required:['id'] } } },
+    { type:'function', function:{ name:'lib_list_files', description:'List the user\'s workspace files (Documents, Spreadsheets, Slides, Whiteboards, Designs) with id, type, title and version. Optional query filters by title; optional type filters to one of doc, sheet, slides, board, design.', parameters:{ type:'object', properties:{ type:{type:'string',enum:['doc','sheet','slides','board','design']}, query:{type:'string'} }, required:[] } } },
+    { type:'function', function:{ name:'lib_read_file', description:'Read one workspace file as compact, addressable text (block ids, cell refs, slide ids, element ids). Long files come in pages: call again with offset set to next_offset. Always read before editing; every edit must carry the version you read.', parameters:{ type:'object', properties:{ id:{type:'string'}, offset:{type:'integer'} }, required:['id'] } } },
+    { type:'function', function:{ name:'lib_create_file', description:'Create a workspace file. Type doc = document, sheet = spreadsheet, slides = slide deck, board = whiteboard, design = web page design. Use initial_ops to seed content in the same format lib_edit_file accepts.', parameters:{ type:'object', properties:{ type:{type:'string',enum:['doc','sheet','slides','board','design']}, title:{type:'string'}, content:{type:'object',description:'Optional full content object; omit to start empty and use initial_ops instead'}, initial_ops:{type:'array',items:{type:'object'},description:'Ops as in lib_edit_file'} }, required:['type','title'] } } },
+    { type:'function', function:{ name:'lib_edit_file', description:'Edit a workspace file with small targeted ops, applied atomically (all or nothing, one version). ALWAYS lib_read_file first and pass base_version = the version you read; stale edits are rejected with the current version. Many ops per call are fine. Doc ops: set_text {id, text (markdown inline: **bold**, *italic*, `code`, [text](url))}, set_title {id, title}, insert_blocks {after (block id or null for end, or at:"start"), blocks:[{type:paragraph|heading|bulletList|orderedList|codeBlock|blockquote|table|image|horizontalRule, text, level?, language?, items?, rows?}]}, replace_block {id, block}, delete_block {id}, add_comment {id, text}, resolve_comment {id}. Sheet ops: set_cells {sheet, cells:[{ref like "A1" or r,c, value} | {range:"A1:B3", values:[[..]]}]}; value starting with "=" is a formula}, add_sheet {name}, rename_sheet {name, new_name}, freeze {sheet, rows, cols}. Slides ops: add_slide {after, layout: title|title-bullets|two-column|quote|section|blank, title, subtitle, bullets, left, right, quote, attribution, notes}, update_slide {id, title?, subtitle?, bullets?, left?, right?, quote?, attribution?, notes?, layout?}, delete_slide {id}, reorder_slides {order:[all ids]}, set_theme {theme}. Board ops: add_element {kind: rectangle|ellipse|diamond|arrow|line|text|sticky, x, y, w, h, text, color, toX, toY (arrows)}, update_element {id, x?, y?, w?, h?, text?, color?}, delete_element {id}, clear. Design ops: add_block {block: section|heading|paragraph|text|button|image|divider, text, css, parent?, after?}, set_text {component, text}, set_style {component, css}, set_attribute {component, name, value}, delete_component {component}.', parameters:{ type:'object', properties:{ id:{type:'string'}, base_version:{type:'integer'}, title:{type:'string'}, ops:{type:'array',items:{type:'object'}}, note:{type:'string'} }, required:['id','ops'] } } },
     { type:'function', function:{ name:'make_card', description:'Validate and build a rich chat card: recipe (adjustable servings and timers), quiz (multiple choice with scoring), flashcards (flip cards), product (pick/carousel/comparison — NEVER invent prices or links: only include a price or link that came from a tool result, a file, or the user; otherwise omit them and the card shows "not provided"), linkpreview (call with url and fetch:true to read the real page title/description), translation, or draft (email/text with a copy button). Always set card.type. Example: {"type":"recipe","title":"Pancakes","servings":4,"ingredients":[{"amount":1.5,"unit":"cups","item":"flour"},{"amount":2,"unit":"","item":"eggs"}],"steps":["Whisk everything."]}. amount is a number; unit is empty for counted things. Fields by type: recipe {title, servings, ingredients:[{amount, unit, item}], steps:["text"], timers:[{label, minutes}]}; quiz {title, questions:[{q, options, answer: index from 0}]}; flashcards {title, cards:[{front, back}]}; product {title, mode: pick|carousel|compare, products:[{name, price, currency, link, notes}]}; linkpreview {url}; translation {from, to, source, translated}; draft {kind: email|text, to, subject, body}. Returns ready markdown with a fenced card block — paste it into your reply exactly so the user sees the interactive card. If it errors, fix the data or answer in plain text instead.', parameters:{ type:'object', properties:{ card:{type:'object', description:'The card object with a type field'} }, required:['card'] } } },
     { type:'function', function:{ name:'sports_scores', description:'Sports scores for a date (TheSportsDB, free API). Returns matches with real scores or "not started" and ready-to-use markdown - paste it into your reply and keep the attribution. NEVER invent or guess scores; if this tool errors or returns nothing, say you could not get the data.', parameters:{ type:'object', properties:{ date:{type:'string', description:'YYYY-MM-DD'}, sport:{type:'string', description:'One of: Soccer, Basketball, Ice Hockey, American Football, Baseball, Motorsport, Fighting, Tennis, Rugby, Golf'} }, required:['date'] } } },
     { type:'function', function:{ name:'sports_standings', description:'League standings table (TheSportsDB, free API). Returns the current table with ready-to-use markdown - paste it into your reply and keep the attribution. NEVER invent standings; if this tool errors, say you could not get the data.', parameters:{ type:'object', properties:{ league:{type:'string', description:'League name, e.g. "English Premier League"'}, season:{type:'string', description:'Optional, e.g. 2026-2027 for soccer or 2026 for US sports'}, sport:{type:'string'}, country:{type:'string', description:'Optional, narrows the league search, e.g. England'} }, required:['league'] } }},
@@ -810,7 +903,7 @@ const PROGRESS_NOTE_TOOLS = new Set([
     'run_command', 'present_files', 'grep', 'glob', 'web_search', 'web_fetch',
     'view_image', 'screenshot_page', 'load_skill', 'spawn_agent',
     'memory_save', 'memory_search', 'memory_update', 'memory_delete', 'search_past_chats', 'end_conversation',
-    'list_documents', 'read_document', 'create_document', 'update_document'
+    'lib_list_files', 'lib_read_file', 'lib_create_file', 'lib_edit_file'
 ]);
 for (const tool of AGENT_TOOLS) {
     if (!PROGRESS_NOTE_TOOLS.has(tool.function.name)) continue;
@@ -2826,6 +2919,126 @@ function handleStore(req, res, pathname) {
         return json(405, { error: 'Method not allowed' });
     }
 
+    // ── Files: the multi-editor workspace (Docs, Sheets, Slides, Whiteboard, Design) ──
+
+    if (pathname === '/api/files') {
+        if (req.method === 'GET') {
+            const url = new URL(req.url, 'http://localhost');
+            const type = url.searchParams.get('type');
+            const query = url.searchParams.get('q');
+            const deleted = url.searchParams.get('deleted');
+            if (type && !FilesCore.FILE_TYPES.includes(type)) return json(400, { error: 'Unknown file type' });
+            try {
+                return json(200, { files: store.listFiles({
+                    type: type || null,
+                    query: query || null,
+                    deleted: ['active', 'deleted', 'all'].includes(deleted) ? deleted : 'active'
+                }) });
+            } catch (e) { return json(500, { error: e.message }); }
+        }
+        if (req.method === 'POST') {
+            return readBody().then(payload => {
+                const type = String(payload?.type || '');
+                if (!FilesCore.FILE_TYPES.includes(type)) throw new Error('type must be one of: ' + FilesCore.FILE_TYPES.join(', '));
+                const title = String(payload?.title || '').trim().slice(0, 200) || `${FilesCore.TYPE_LABELS[type]} draft`;
+                const content = FilesCore.normalizeContent(type, payload?.content || FilesCore.createContent(type, title));
+                const file = store.createFile({ type, title, content });
+                json(200, { file });
+            }).catch(error => json(400, { error: error.message }));
+        }
+        return json(405, { error: 'Method not allowed' });
+    }
+
+    if (pathname.startsWith('/api/files/')) {
+        const parts = pathname.slice('/api/files/'.length).split('/').map(decodeURIComponent);
+        const id = parts[0];
+        const file = store.getFile(id);
+        if (!file) return json(404, { error: 'File not found' });
+
+        if (req.method === 'GET') {
+            if (!parts[1]) return json(200, { file });
+            if (parts[1] === 'versions') {
+                if (parts[2]) {
+                    const version = store.getFileVersion(id, parts[2]);
+                    return version ? json(200, { version }) : json(404, { error: 'Version not found' });
+                }
+                return json(200, { versions: store.listFileVersions(id) });
+            }
+            if (parts[1] === 'export' && file.type === 'doc') {
+                const format = String(new URL(req.url, 'http://localhost').searchParams.get('format') || 'md');
+                const safeName = (file.title || 'document').replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 60) || 'document';
+                if (format === 'docx') {
+                    const buffer = DocumentsCore.buildDocx(FilesCore.docToMarkdown(file.content));
+                    res.writeHead(200, {
+                        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                        'Content-Disposition': `attachment; filename="${encodeURIComponent(safeName)}.docx"`,
+                        'Content-Length': buffer.length
+                    });
+                    res.end(buffer);
+                    return;
+                }
+                res.writeHead(200, {
+                    'Content-Type': 'text/markdown; charset=utf-8',
+                    'Content-Disposition': `attachment; filename="${encodeURIComponent(safeName)}.md"`
+                });
+                res.end(FilesCore.docToMarkdown(file.content));
+                return;
+            }
+            return json(404, { error: 'Not found' });
+        }
+
+        if (req.method === 'PUT' && !parts[1]) {
+            return readBody().then(payload => {
+                const result = store.saveFile(id, {
+                    title: payload?.title,
+                    content: payload?.content !== undefined ? FilesCore.normalizeContent(file.type, payload.content) : undefined,
+                    base_version: payload?.base_version,
+                    source: 'user'
+                });
+                if (result.error) return json(400, { error: result.error });
+                if (result.conflict) return json(409, { error: 'This file changed elsewhere while you were editing. Reload it and re-apply your changes.', conflict: true, current_version: result.current_version });
+                json(200, { file: result.file });
+            }).catch(error => json(400, { error: error.message }));
+        }
+        if (req.method === 'PATCH' && !parts[1]) {
+            // AI-style op batch: small targeted operations, all-or-nothing.
+            return readBody().then(payload => {
+                const ops = Array.isArray(payload?.ops) ? payload.ops : null;
+                if (!ops || !ops.length) return json(400, { error: 'ops must be a non-empty array' });
+                if (payload.base_version !== undefined && Number(payload.base_version) !== file.version) {
+                    return json(409, { error: 'Stale version. Re-read the file and retry with the current version.', conflict: true, current_version: file.version });
+                }
+                const applied = FilesCore.applyOps(file.type, file.content, ops);
+                if (!applied.ok) return json(400, { error: applied.error });
+                const result = store.saveFile(id, { content: applied.content, base_version: file.version, source: payload?.source === 'user' ? 'user' : 'ai', note: payload?.note || 'Edited via ops' });
+                if (result.error) return json(400, { error: result.error });
+                if (result.conflict) return json(409, { error: 'Stale version. Re-read the file and retry.', conflict: true, current_version: result.current_version });
+                json(200, { file: result.file, applied_ops: ops.length });
+            }).catch(error => json(400, { error: error.message }));
+        }
+        if (req.method === 'POST') {
+            if (parts[1] === 'duplicate') {
+                const result = store.duplicateFile(id);
+                return result.error ? json(404, { error: result.error }) : json(200, { file: result.file });
+            }
+            if (parts[1] === 'restore') {
+                return json(store.restoreFile(id) ? 200 : 404, { success: true });
+            }
+            if (parts[1] === 'versions' && parts[3] === 'restore' && parts[2]) {
+                const result = store.restoreFileVersion(id, parts[2]);
+                if (result.error) return json(404, { error: result.error });
+                if (result.conflict) return json(409, { error: 'Version changed, retry.', conflict: true });
+                return json(200, { file: result.file });
+            }
+            return json(405, { error: 'Method not allowed' });
+        }
+        if (req.method === 'DELETE' && !parts[1]) {
+            // Soft delete so the library can offer Undo.
+            return json(store.softDeleteFile(id) ? 200 : 404, { success: true, id });
+        }
+        return json(405, { error: 'Method not allowed' });
+    }
+
     if (pathname === '/api/documents') {
         if (req.method === 'GET') {
             return json(200, { documents: store.listDocuments() });
@@ -4753,6 +4966,7 @@ const server = http.createServer((req, res) => {
         || pathname === '/api/store/projects' || pathname.startsWith('/api/store/projects/')
         || pathname === '/api/pages' || pathname.startsWith('/api/pages/')
         || pathname === '/api/documents' || pathname.startsWith('/api/documents/')
+        || pathname === '/api/files' || pathname.startsWith('/api/files/')
         || pathname === '/api/store/settings' || pathname === '/api/store/search') {
         handleStore(req, res, pathname);
         return;
@@ -4959,6 +5173,7 @@ if (require.main === module) server.listen(PORT, () => {
     // Load persisted data on startup (sqlite store; legacy JSON files are
     // imported once with a backup, never deleted).
     store.initialize(APP_DATA_DIR);
+    store.migrateDocumentsToFiles(FilesCore);
     loadMemoriesFromFile();
     loadMCPFromFile();
     for (const config of mcpServers.values()) {

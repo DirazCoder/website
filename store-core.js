@@ -70,6 +70,26 @@ function initialize(appDataDir) {
             created_at INTEGER NOT NULL DEFAULT 0,
             updated_at INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS files (
+            id TEXT PRIMARY KEY,
+            type TEXT NOT NULL DEFAULT 'doc',
+            title TEXT NOT NULL DEFAULT '',
+            content TEXT NOT NULL DEFAULT '{}',
+            version INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL DEFAULT 0,
+            deleted_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS file_versions (
+            file_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            content TEXT NOT NULL DEFAULT '{}',
+            source TEXT NOT NULL DEFAULT 'user',
+            note TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (file_id, version)
+        );
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
@@ -349,6 +369,231 @@ function deleteDocument(id) {
     return requireDb().prepare('DELETE FROM documents WHERE id = ?').run(String(id || '')).changes > 0;
 }
 
+// ── Files (the multi-editor workspace) ───────────────────────────────────────
+// Content is per-type JSON (see files-core.js). Every save bumps `version` and
+// appends to file_versions; edits carry the version they read so stale writes
+// are rejected instead of merged.
+
+function parseFileRow(row, { withContent = true } = {}) {
+    if (!row) return null;
+    const file = {
+        id: row.id,
+        type: row.type,
+        title: row.title,
+        version: Number(row.version) || 1,
+        created_at: Number(row.created_at) || 0,
+        updated_at: Number(row.updated_at) || 0,
+        deleted_at: row.deleted_at ? Number(row.deleted_at) : null
+    };
+    if (withContent) {
+        try { file.content = JSON.parse(row.content); } catch { file.content = null; }
+    }
+    return file;
+}
+
+function listFiles({ type = null, query = null, deleted = 'active' } = {}) {
+    const where = [];
+    const params = [];
+    if (type) { where.push('type = ?'); params.push(String(type)); }
+    if (deleted === 'active') where.push('deleted_at IS NULL');
+    else if (deleted === 'deleted') where.push('deleted_at IS NOT NULL');
+    const text = String(query || '').trim();
+    if (text) { where.push('title LIKE ?'); params.push(`%${text.replace(/[%_]/g, ' ')}%`); }
+    const sql = `SELECT id, type, title, version, created_at, updated_at, deleted_at FROM files
+        ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY updated_at DESC LIMIT 500`;
+    return requireDb().prepare(sql).all(...params).map(row => ({
+        id: row.id, type: row.type, title: row.title, version: Number(row.version) || 1,
+        created_at: Number(row.created_at) || 0, updated_at: Number(row.updated_at) || 0,
+        deleted_at: row.deleted_at ? Number(row.deleted_at) : null
+    }));
+}
+
+function getFile(id, { withContent = true, includeDeleted = true } = {}) {
+    const row = requireDb().prepare('SELECT * FROM files WHERE id = ?').get(String(id || ''));
+    if (!row) return null;
+    if (!includeDeleted && row.deleted_at) return null;
+    return parseFileRow(row, { withContent });
+}
+
+function insertFileVersion(fileId, version, title, content, source, note) {
+    requireDb().prepare(`INSERT OR REPLACE INTO file_versions
+        (file_id, version, title, content, source, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(String(fileId), Number(version), String(title || '').slice(0, 200),
+            JSON.stringify(content), String(source || 'user').slice(0, 20), String(note || '').slice(0, 300), Date.now());
+}
+
+function createFile({ id, type, title, content }) {
+    const cleanType = String(type || '');
+    const cleanTitle = String(title || '').trim().slice(0, 200) || 'Untitled';
+    if (!['doc', 'sheet', 'slides', 'board', 'design'].includes(cleanType)) {
+        throw new Error(`Unknown file type: ${cleanType}`);
+    }
+    const now = Date.now();
+    const fileId = String(id || `file-${now}-${Math.random().toString(36).slice(2, 8)}`);
+    requireDb().prepare(`INSERT INTO files (id, type, title, content, version, created_at, updated_at, deleted_at)
+        VALUES (?, ?, ?, ?, 1, ?, ?, NULL)`)
+        .run(fileId, cleanType, cleanTitle, JSON.stringify(content ?? {}), now, now);
+    insertFileVersion(fileId, 1, cleanTitle, content ?? {}, 'user', 'Created');
+    return getFile(fileId);
+}
+
+// Optimistic-concurrency save. base_version must match the stored version; a
+// mismatch returns { conflict: true, current_version } and changes nothing.
+function saveFile(id, { title, content, base_version, source = 'user', note = '' }) {
+    const file = getFile(id);
+    if (!file) return { error: 'File not found.' };
+    if (file.deleted_at) return { error: 'This file is deleted.' };
+    if (base_version !== undefined && base_version !== null
+        && Number(base_version) !== file.version) {
+        return { conflict: true, current_version: file.version };
+    }
+    const nextTitle = title !== undefined ? String(title).trim().slice(0, 200) : file.title;
+    if (!nextTitle) return { error: 'File title must be non-empty.' };
+    const nextContent = content !== undefined ? content : file.content;
+    const version = file.version + 1;
+    const now = Date.now();
+    requireDb().prepare(`UPDATE files SET title = ?, content = ?, version = ?, updated_at = ? WHERE id = ?`)
+        .run(nextTitle, JSON.stringify(nextContent), version, now, String(id));
+    insertFileVersion(String(id), version, nextTitle, nextContent, source, note);
+    return { file: getFile(id) };
+}
+
+function duplicateFile(id) {
+    const file = getFile(id);
+    if (!file) return { error: 'File not found.' };
+    const now = Date.now();
+    const newId = `file-${now}-${Math.random().toString(36).slice(2, 8)}`;
+    requireDb().prepare(`INSERT INTO files (id, type, title, content, version, created_at, updated_at, deleted_at)
+        VALUES (?, ?, ?, ?, 1, ?, ?, NULL)`)
+        .run(newId, file.type, `${file.title.slice(0, 190)} (copy)`, JSON.stringify(file.content), now, now);
+    insertFileVersion(newId, 1, `${file.title.slice(0, 190)} (copy)`, file.content, 'user', `Duplicated from ${file.id}`);
+    return { file: getFile(newId) };
+}
+
+function softDeleteFile(id) {
+    const result = requireDb().prepare('UPDATE files SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL')
+        .run(Date.now(), String(id || ''));
+    return result.changes > 0;
+}
+
+function restoreFile(id) {
+    const result = requireDb().prepare('UPDATE files SET deleted_at = NULL WHERE id = ?').run(String(id || ''));
+    return result.changes > 0;
+}
+
+function purgeDeletedFiles() {
+    const rows = requireDb().prepare('SELECT id FROM files WHERE deleted_at IS NOT NULL').all();
+    const purge = requireDb().prepare('DELETE FROM files WHERE id = ?');
+    const purgeVersions = requireDb().prepare('DELETE FROM file_versions WHERE file_id = ?');
+    let count = 0;
+    requireDb().exec('BEGIN');
+    try {
+        for (const row of rows) { purgeVersions.run(row.id); purge.run(row.id); count++; }
+        requireDb().exec('COMMIT');
+    } catch (error) {
+        requireDb().exec('ROLLBACK');
+        throw error;
+    }
+    return count;
+}
+
+function listFileVersions(fileId) {
+    return requireDb().prepare(`SELECT version, title, source, note, created_at FROM file_versions
+        WHERE file_id = ? ORDER BY version DESC LIMIT 200`).all(String(fileId || ''))
+        .map(row => ({ version: Number(row.version), title: row.title, source: row.source,
+            note: row.note, created_at: Number(row.created_at) || 0 }));
+}
+
+function getFileVersion(fileId, version) {
+    const row = requireDb().prepare('SELECT * FROM file_versions WHERE file_id = ? AND version = ?')
+        .get(String(fileId || ''), Number(version));
+    if (!row) return null;
+    let content = null;
+    try { content = JSON.parse(row.content); } catch { content = null; }
+    return { version: Number(row.version), title: row.title, content, source: row.source,
+        note: row.note, created_at: Number(row.created_at) || 0 };
+}
+
+// Restore pushes the old version as a NEW head version; nothing is overwritten.
+function restoreFileVersion(fileId, version) {
+    const file = getFile(fileId);
+    if (!file) return { error: 'File not found.' };
+    if (file.deleted_at) return { error: 'This file is deleted.' };
+    const old = getFileVersion(fileId, version);
+    if (!old) return { error: 'Version not found.' };
+    return saveFile(fileId, { title: old.title, content: old.content, source: 'restore', note: `Restored from version ${version}` });
+}
+
+// ── Database backup + documents → files migration ───────────────────────────
+// The whole database is snapshotted with VACUUM INTO before any migration
+// touches it. Documents become doc files; "-backup" copies (the old one-level
+// AI undo) become version rows, so no byte of user data is lost.
+
+function backupDatabase(label) {
+    try {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const target = path.join(backupDir, `db-${String(label || 'manual').replace(/[^a-z0-9-]/gi, '')}-${stamp}.db`);
+        requireDb().prepare(`VACUUM INTO '${target.replace(/'/g, "''")}'`).run();
+        console.log(`[Store] Database backed up to ${path.basename(target)}`);
+        return target;
+    } catch (error) {
+        console.error('[Store] Database backup failed:', error.message);
+        return null;
+    }
+}
+
+function migrateDocumentsToFiles(FilesCore) {
+    try {
+        const count = requireDb().prepare(`SELECT COUNT(*) AS n FROM files WHERE type = 'doc'`).get().n;
+        const alreadyMigrated = getSetting('files-documents-migrated', false);
+        if (count > 0 || alreadyMigrated) return 0;
+        const documents = requireDb().prepare('SELECT * FROM documents ORDER BY created_at ASC').all();
+        if (!documents.length) {
+            setSetting('files-documents-migrated', true);
+            return 0;
+        }
+        backupDatabase('pre-files-migration');
+        let migrated = 0;
+        const backups = new Map();   // base id -> backup document row
+        for (const doc of documents) {
+            if (String(doc.id).endsWith('-backup')) {
+                backups.set(String(doc.id).slice(0, -'-backup'.length), doc);
+            }
+        }
+        for (const doc of documents) {
+            if (String(doc.id).endsWith('-backup')) continue;
+            let comments = [];
+            try { comments = JSON.parse(doc.comments) || []; } catch { comments = []; }
+            const current = FilesCore.markdownToDoc(String(doc.content || ''), comments);
+            const backup = backups.get(String(doc.id));
+            if (backup) {
+                const contentV1 = FilesCore.markdownToDoc(String(backup.content || ''), []);
+                const now = Date.now();
+                requireDb().prepare(`INSERT INTO files (id, type, title, content, version, created_at, updated_at, deleted_at)
+                    VALUES (?, 'doc', ?, ?, 2, ?, ?, NULL)`)
+                    .run(String(doc.id), String(doc.title || ''), JSON.stringify(current),
+                        Number(doc.created_at) || now, Date.now());
+                insertFileVersion(String(doc.id), 1, String(backup.title || doc.title || ''), contentV1, 'ai', 'Backup copy (migrated)');
+                insertFileVersion(String(doc.id), 2, String(doc.title || ''), current, 'user', 'Migrated from documents');
+            } else {
+                const now = Date.now();
+                requireDb().prepare(`INSERT INTO files (id, type, title, content, version, created_at, updated_at, deleted_at)
+                    VALUES (?, 'doc', ?, ?, 1, ?, ?, NULL)`)
+                    .run(String(doc.id), String(doc.title || ''), JSON.stringify(current),
+                        Number(doc.created_at) || now, Number(doc.updated_at) || now);
+                insertFileVersion(String(doc.id), 1, String(doc.title || ''), current, 'user', 'Migrated from documents');
+            }
+            migrated++;
+        }
+        setSetting('files-documents-migrated', true);
+        console.log(`[Store] Migrated ${migrated} document(s) (+${backups.size} backup copies) into files`);
+        return migrated;
+    } catch (error) {
+        console.error('[Store] Documents → files migration failed:', error.message);
+        return 0;
+    }
+}
+
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 function getSetting(key, fallback = null) {
@@ -586,6 +831,20 @@ module.exports = {
     getDocument,
     listDocuments,
     deleteDocument,
+    // files (multi-editor workspace)
+    listFiles,
+    getFile,
+    createFile,
+    saveFile,
+    duplicateFile,
+    softDeleteFile,
+    restoreFile,
+    purgeDeletedFiles,
+    listFileVersions,
+    getFileVersion,
+    restoreFileVersion,
+    backupDatabase,
+    migrateDocumentsToFiles,
     // memories
     listMemories,
     upsertMemory,

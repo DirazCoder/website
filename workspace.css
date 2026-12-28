@@ -1,0 +1,434 @@
+/* Workspace panel: multi-editor right panel. All tokens from DESIGN.md. */
+
+.workspace-panel {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    bottom: 16px;
+    width: var(--workspace-w, 620px);
+    display: flex;
+    flex-direction: column;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius-lg);
+    overflow: hidden;
+    z-index: 65;
+}
+
+.workspace-resizer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 8px;
+    margin-left: -4px;
+    cursor: col-resize;
+    z-index: 3;
+    touch-action: none;
+}
+
+.workspace-resizer::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 32px;
+    bottom: 32px;
+    width: 2px;
+    background: var(--app-border);
+    border-radius: 1px;
+}
+
+.workspace-resizer:hover::after,
+.workspace-resizer:active::after {
+    background: var(--app-accent);
+}
+
+body.ws-resizing {
+    cursor: col-resize;
+    user-select: none;
+}
+
+/* Full screen: panel covers the view. */
+body.workspace-fullscreen .workspace-panel {
+    position: fixed;
+    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100% !important;
+    border-radius: 0;
+    border: none;
+    z-index: 90;
+}
+
+body.workspace-fullscreen .workspace-resizer {
+    display: none;
+}
+
+/* Narrow screens: the panel takes the whole view (above the chat). */
+body.workspace-narrow .workspace-panel {
+    position: fixed;
+    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100% !important;
+    border-radius: 0;
+    border: none;
+    z-index: 80;
+}
+
+body.workspace-narrow .workspace-resizer {
+    display: none;
+}
+
+/* Bar with tabs and controls */
+.workspace-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 46px;
+    padding: 0 10px 0 14px;
+    border-bottom: 1px solid var(--app-border-soft);
+    background: var(--app-surface);
+}
+
+.workspace-tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+
+.workspace-tabs::-webkit-scrollbar {
+    height: 4px;
+}
+
+.workspace-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 190px;
+    padding: 7px 8px 7px 10px;
+    border: none;
+    border-radius: var(--app-radius-md);
+    background: transparent;
+    color: var(--app-muted);
+    font: 500 13px/1.2 var(--app-font);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.workspace-tab:hover {
+    background: var(--app-surface-2);
+    color: var(--app-text-2);
+}
+
+.workspace-tab.active {
+    background: #343434;
+    color: #fff;
+}
+
+.workspace-tab .ws-tab-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 130px;
+}
+
+.ws-tab-icon {
+    flex: none;
+    opacity: 0.75;
+}
+
+.workspace-tab.active .ws-tab-icon {
+    opacity: 1;
+    color: var(--app-accent);
+}
+
+.ws-tab-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    margin-left: 2px;
+    border-radius: 6px;
+    color: inherit;
+    opacity: 0.55;
+    cursor: pointer;
+    flex: none;
+}
+
+.ws-tab-close:hover {
+    opacity: 1;
+    background: rgba(248, 113, 113, 0.15);
+}
+
+.ws-tab-dirty {
+    width: 7px;
+    height: 7px;
+    margin-left: 4px;
+    border-radius: 50%;
+    background: var(--app-accent-2);
+    flex: none;
+}
+
+.workspace-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+}
+
+.ws-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 30px;
+    height: 30px;
+    padding: 0 7px;
+    border: 1px solid transparent;
+    border-radius: var(--app-radius);
+    background: transparent;
+    color: var(--app-muted);
+    font: 400 13px/1 var(--app-font);
+    cursor: pointer;
+}
+
+.ws-icon-btn:hover {
+    background: var(--app-surface-hover);
+    color: var(--app-text-2);
+}
+
+.ws-icon-btn:focus-visible,
+.workspace-tab:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+}
+
+.ws-status {
+    font: 400 12px/1 var(--app-font);
+    color: var(--app-muted);
+    padding: 0 6px;
+    white-space: nowrap;
+}
+
+.ws-status-warn { color: var(--app-accent-2); }
+.ws-status-error { color: var(--app-danger); }
+
+/* Editor area */
+.workspace-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.workspace-editor {
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
+    position: relative;
+}
+
+.ws-projection {
+    padding: 20px;
+}
+
+.ws-projection-note {
+    font: 400 13px/1.5 var(--app-font);
+    color: var(--app-muted);
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius-md);
+}
+
+.ws-projection pre {
+    margin: 0;
+    font: 400 12px/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    color: var(--app-text-2);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.ws-error {
+    padding: 20px;
+    color: var(--app-danger);
+    font: 400 13px/1.5 var(--app-font);
+}
+
+/* Conflict banner */
+.ws-conflict {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    background: var(--app-surface-2);
+    border-bottom: 1px solid var(--app-border-input);
+    font: 400 13px/1.4 var(--app-font);
+    color: var(--app-text-2);
+}
+
+.ws-conflict .ws-icon-btn {
+    border: 1px solid var(--app-border-input);
+}
+
+/* Version history popover */
+.workspace-history {
+    position: absolute;
+    top: 50px;
+    right: 10px;
+    width: min(360px, calc(100% - 20px));
+    max-height: 70%;
+    overflow: auto;
+    background: #303030;
+    border: 1px solid var(--app-border-input);
+    border-radius: 12px;
+    padding: 6px;
+    z-index: 10;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, .5);
+}
+
+.ws-history-heading {
+    font: 600 13px/1.4 var(--app-font);
+    color: var(--app-text);
+    padding: 8px 10px 6px;
+}
+
+.ws-history-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.ws-history-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--app-radius);
+}
+
+.ws-history-row:hover {
+    background: #3d3d3d;
+}
+
+.ws-history-row.current {
+    background: var(--app-surface-2);
+}
+
+.ws-history-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    font: 400 13px/1.3 var(--app-font);
+    color: var(--app-text-2);
+}
+
+.ws-history-date {
+    font-size: 11px;
+    color: var(--app-muted);
+}
+
+.ws-history-note {
+    font-size: 11px;
+    color: var(--app-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ws-history-current {
+    font: 400 11px/1 var(--app-font);
+    color: var(--app-accent);
+}
+
+/* File card in the chat (matches chat message card surfaces) */
+.ws-file-card {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    margin: 8px 0;
+    padding: 9px 14px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius-md);
+    color: var(--app-text-2);
+    font: 500 13px/1.3 var(--app-font);
+    cursor: pointer;
+    max-width: 100%;
+    text-align: left;
+}
+
+.ws-file-card:hover {
+    border-color: var(--app-accent);
+    background: var(--app-surface-2);
+}
+
+.ws-file-card:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+}
+
+.ws-file-card svg { flex: none; color: var(--app-accent); }
+
+.ws-file-card-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ws-file-card-version {
+    flex: none;
+    font-size: 11px;
+    color: var(--app-muted);
+    border: 1px solid var(--app-border-input);
+    border-radius: 999px;
+    padding: 1px 7px;
+}
+
+.ws-file-card.updated .ws-file-card-version {
+    color: var(--app-accent-2);
+    border-color: var(--app-accent-2);
+}
+
+.ws-file-card-open {
+    flex: none;
+    font-size: 12px;
+    color: var(--app-accent);
+}
+
+/* Highlight flash for AI-touched anchors (editors position their own marks) */
+@keyframes ws-flash {
+    0% { background-color: rgba(59, 130, 246, 0.35); }
+    100% { background-color: transparent; }
+}
+
+.ws-flash {
+    animation: ws-flash 1.8s ease-out 1;
+    border-radius: 3px;
+}
+
+@media (max-width: 900px) {
+    .workspace-panel {
+        top: 0; right: 0; bottom: 0; left: 0;
+        width: 100% !important;
+        border-radius: 0;
+        border: none;
+    }
+    .workspace-resizer { display: none; }
+}
