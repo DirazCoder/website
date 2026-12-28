@@ -15,7 +15,7 @@ Skipped/blocked items record the reason here.
 | 8 | Projects | done | `projects.js`/`projects.css` + `/api/store/projects` routes: create, search, rename, delete (chats kept, unlinked); per-project detail shows chats, files (artifacts of its chats) and custom instructions (saved via PUT). Add a chat from the project screen or via the chat "..." menu picker; links save through ServerStore.saveChatNow (immediate flush, no debounce race). Sidebar "Projects" link; search palette opens projects. Browser-verified end to end (create -> instructions -> rename -> add chat via menu picker -> delete). Tests: `tests/projects.test.js` (server CRUD + linking, client linkChat). |
 | 9 | "+" menu in message box | done | `plusmenu.js`: the Attach button is now a "+" button opening a flat dropdown with only working entries — Upload files (Ctrl+U, existing file input), Your artifacts (opens the artifact panel when the chat has one), Add to project (picker), Web search on/off (drives the existing composer toggle). Take a screenshot / Design system / Plugins register when built (items 11-13). Menu opens upward from the composer, Escape/outside-click closes, entries are text-only. Browser-verified; tests: `tests/plusmenu.test.js`. |
 | 10 | Upload window | done | `upload.js`/`upload.css`: opened from the "+" menu's Upload files entry (and Ctrl+U). Drag and drop (max 10 files, same queueFile path as the picker), Choose files (existing input), and Earlier artifacts — this chat's artifacts listed with type badges; clicking one converts it to a File (html/md/code/text or data-URL image) and attaches it. Escape/outside closes. Browser-verified: drop queues the file, artifact attach queues \"Planting calendar.html\". Tests: `tests/upload.test.js`. |
-| 11 | Screenshot capture | | |
+| 11 | Screenshot capture | done | `screenshot.js`: "+" menu entry "Take a screenshot". getDisplayMedia (prefers the current tab) -> exactly one frame (video + canvas, timeout-raced so a silent stream can never hang) -> sharing stops immediately in a finally block; the PNG attaches through the composer's queueFile. Cancel (picker dismissed) is one quiet notice, no error toast; unsupported browsers get the localhost/HTTPS explanation. Unit tests: `tests/screenshot.test.js` (4, injected streams). Browser-verified: success path with a real canvas stream (PNG queued as image) and the cancel path. A real screen-picker interaction needs localhost + a human user. |
 | 12 | Design systems | | |
 | 13 | Plugins | | |
 | 14 | Memory tools | done | Agent tools memory_save / memory_search / memory_update / memory_delete writing the same store the Settings memory panel reads (same session id), so a fact saved in one chat is found in a new chat. Works with both switches off (local). Tests: tests/agent-tools.test.js (live server module required directly). |
@@ -43,7 +43,7 @@ Skipped/blocked items record the reason here.
 | 8 | Projects | BUILT (removed from skipped list) |
 | 9 | "+" menu | BUILT (removed from skipped list) |
 | 10 | Upload window | BUILT (removed from skipped list) |
-| 11 | Screenshot (getDisplayMedia) | Not reached; needs localhost/HTTPS which the dev environment cannot demonstrate. |
+| 11 | Screenshot (getDisplayMedia) | BUILT (removed from skipped list) |
 | 12 | Design systems | Not reached. |
 | 13 | Plugins | Not reached; MCP connector storage (sqlite) already migrated in item 4. |
 | 16 | Image search | Not reached. |
