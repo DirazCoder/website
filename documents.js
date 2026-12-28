@@ -242,6 +242,10 @@
         preview.className = 'document-preview';
         if (state.preview) preview.innerHTML = getComms()?.parseMarkdown?.(doc.content || '') || '';
 
+        const contentWrap = document.createElement('div');
+        contentWrap.className = 'document-field';
+        contentWrap.append(contentLabel, state.preview ? preview : editor);
+
         const actions = document.createElement('div');
         actions.className = 'document-button-row';
         actions.append(
@@ -271,7 +275,7 @@
             for (const comment of doc.comments) commentList.appendChild(commentNode(comment));
         }
 
-        contentEl.append(back, titleWrap, contentLabel, state.preview ? preview : editor, actions,
+        contentEl.append(back, titleWrap, contentWrap, actions,
             commentsLabel, commentInput, commentList);
     }
 
