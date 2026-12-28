@@ -28,6 +28,7 @@ const store = require('./store-core');
 const PluginsCore = require('./plugins-core');
 const ImagesCore = require('./images-core');
 const WeatherCore = require('./weather-core');
+const SportsCore = require('./sports-core');
 
 const PORT = process.env.PORT || 3000;
 const APP_DATA_DIR = path.join(
@@ -514,6 +515,17 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
             case 'weather': {
                 return await WeatherCore.weather({ place: String(args.place || '').slice(0, 80), days: Math.min(7, Math.max(1, Number(args.days) || 3)) });
             }
+            case 'sports_scores': {
+                return await SportsCore.scoresForDay({ date: String(args.date || ''), sport: String(args.sport || 'Soccer') });
+            }
+            case 'sports_standings': {
+                return await SportsCore.standings({
+                    league: String(args.league || ''),
+                    season: args.season !== undefined ? String(args.season) : null,
+                    sport: args.sport !== undefined ? String(args.sport) : null,
+                    country: args.country !== undefined ? String(args.country) : null
+                });
+            }
             case 'places': {
                 const geo = await WeatherCore.geocode({ query: String(args.query || '').slice(0, 80), count: 5 });
                 if (geo.error) return geo;
@@ -706,6 +718,8 @@ const AGENT_TOOLS = [
     { type:'function', function:{ name:'image_search', description:'Search free-to-use images (Openverse, falling back to Wikimedia Commons). Returns up to 8 images with title, image URL, source page, creator and license, plus ready-to-use markdown. Include the images in your reply with that markdown so the user sees them, always keep the source link, and say who made each image.', parameters:{ type:'object', properties:{ query:{type:'string'}, count:{type:'integer', description:'How many images (1-8, default 8)'} }, required:['query'] } } },
     { type:'function', function:{ name:'weather', description:'Current weather and a forecast for a place (Open-Meteo). Returns the place, current conditions, daily forecast and ready-to-use markdown including a weather card block — paste that markdown into your reply exactly so the user sees the card, and keep the attribution.', parameters:{ type:'object', properties:{ place:{type:'string'}, days:{type:'integer', description:'Forecast days (1-7, default 3)'} }, required:['place'] } } },
     { type:'function', function:{ name:'places', description:'Search for a place by name (Open-Meteo geocoding). Returns matches with coordinates, timezone and population, plus ready-to-use markdown including a map card — paste the markdown into your reply exactly so the user sees the map, and keep the attribution.', parameters:{ type:'object', properties:{ query:{type:'string'} }, required:['query'] } } },
+    { type:'function', function:{ name:'sports_scores', description:'Sports scores for a date (TheSportsDB, free API). Returns matches with real scores or "not started" and ready-to-use markdown - paste it into your reply and keep the attribution. NEVER invent or guess scores; if this tool errors or returns nothing, say you could not get the data.', parameters:{ type:'object', properties:{ date:{type:'string', description:'YYYY-MM-DD'}, sport:{type:'string', description:'One of: Soccer, Basketball, Ice Hockey, American Football, Baseball, Motorsport, Fighting, Tennis, Rugby, Golf'} }, required:['date'] } } },
+    { type:'function', function:{ name:'sports_standings', description:'League standings table (TheSportsDB, free API). Returns the current table with ready-to-use markdown - paste it into your reply and keep the attribution. NEVER invent standings; if this tool errors, say you could not get the data.', parameters:{ type:'object', properties:{ league:{type:'string', description:'League name, e.g. "English Premier League"'}, season:{type:'string', description:'Optional, e.g. 2026-2027 for soccer or 2026 for US sports'}, sport:{type:'string'}, country:{type:'string', description:'Optional, narrows the league search, e.g. England'} }, required:['league'] } }},
     { type:'function', function:{ name:'web_fetch', description:'Fetch a vetted public HTTP(S) page. Local/private/loopback targets are blocked.', parameters:{ type:'object', properties:{ url:{type:'string'}, max_chars:{type:'integer'} }, required:['url'] } } },
     { type:'function', function:{ name:'view_image', description:'Read a workspace image and return a presentation URL for the user.', parameters:{ type:'object', properties:{ path:{type:'string'} }, required:['path'] } } },
     { type:'function', function:{ name:'screenshot_page', description:'Capture a public HTTP(S) page if Chromium is available in the guest.', parameters:{ type:'object', properties:{ url:{type:'string'}, output_path:{type:'string'} }, required:['url'] } } },
@@ -745,7 +759,7 @@ for (const tool of AGENT_TOOLS) {
 // Offline, run_command still works but gets no network.
 // With file tools off, commands still run but on a read-only filesystem.
 const FILE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'delete_file', 'present_files', 'screenshot_page']);
-const ONLINE_TOOLS = new Set(['web_search', 'web_fetch', 'screenshot_page', 'image_search', 'weather', 'places']);
+const ONLINE_TOOLS = new Set(['web_search', 'web_fetch', 'screenshot_page', 'image_search', 'weather', 'places', 'sports_scores', 'sports_standings']);
 const needsInternet = name => ONLINE_TOOLS.has(name) || String(name).startsWith('mcp_');
 
 // Plugins (bundles of skills + MCP connectors) live in the saved data layer.
