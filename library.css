@@ -364,7 +364,8 @@
 .library-file-preview-board .library-file-preview-icon { color: #9c36b5; }
 .library-file-preview-design .library-file-preview-icon { color: #0c8599; }
 
-.library-file-card .library-item-meta { align-self: stretch; }
+.library-file-card .library-item-meta { align-self: stretch; flex-wrap: wrap; gap: 2px; }
+.library-file-card .library-item-meta span { flex-basis: 100%; }
 .library-file-list { display: flex; flex-direction: column; padding: 0 16px 24px; }
 
 .library-view-toggle {

@@ -375,7 +375,9 @@
     function fileRow(file, withActions) {
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = state.view === 'grid' ? 'library-file-card' : 'library-item library-file-row';
+        // Only the Files tab has a grid; Recents passes withActions false and lists files as rows.
+        const asCard = withActions && state.view === 'grid';
+        card.className = asCard ? 'library-file-card' : 'library-item library-file-row';
         const preview = document.createElement('div');
         preview.className = 'library-file-preview library-file-preview-' + file.type;
         const glyph = typeGlyph(file.type, 15);
@@ -415,12 +417,8 @@
                 meta.appendChild(action);
             }
         }
-        if (state.view === 'grid') {
-            card.append(preview, main, meta);
-        } else {
-            preview.classList.add('compact');
-            card.append(preview, main, meta);
-        }
+        if (!asCard) preview.classList.add('compact');
+        card.append(preview, main, meta);
         card.addEventListener('click', () => openFile(file.id));
         return card;
     }
@@ -845,30 +843,13 @@
 
     function open(tab) {
         if (!backdrop) buildDialog();
-        state.tab = TABS.includes(tab) ? tab : 'files';
         try { state.view = localStorage.getItem('library-view') === 'list' ? 'list' : 'grid'; } catch { state.view = 'grid'; }
-        if (!backdrop.hidden) {
-            refresh();
-            return;
-        }
+        backdrop.querySelector('.library-view-toggle').textContent = state.view === 'grid' ? 'List view' : 'Grid view';
         backdrop.hidden = false;
         // Re-read local chats so a chat saved after the last open shows up.
         state.chats = normalizeChats(readLocalChats());
-        render();
-        refresh();
-    }
-
-    function open(tab) {
-        if (!backdrop) buildDialog();
-        state.tab = TABS.includes(tab) ? tab : 'recents';
-        if (!backdrop.hidden) {
-            refresh();
-            return;
-        }
-        backdrop.hidden = false;
-        // Re-read local chats so a chat saved after the last open shows up.
-        state.chats = normalizeChats(readLocalChats());
-        render();
+        // The tab's click handler keeps the highlight and filters in step with what is rendered.
+        backdrop.querySelector(`[data-tab="${TABS.includes(tab) ? tab : 'files'}"]`).click();
         refresh();
     }
 
