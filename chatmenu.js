@@ -47,7 +47,9 @@
         if (!titleEl) return;
         const comms = getComms();
         const entry = readChats().find(chat => chat?.id === comms?.currentConversationId);
-        titleEl.textContent = entry ? String(entry.title || 'Untitled conversation') : 'New chat';
+        const project = window.Projects?.current?.();
+        titleEl.textContent = (project ? `${project.name} / ` : '')
+            + (entry ? String(entry.title || 'Untitled conversation') : 'New chat');
         void comms;
     }
 

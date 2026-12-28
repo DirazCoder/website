@@ -4835,6 +4835,12 @@ const VizBlocks = (() => {
             },
 
             fields() {
+
+                return { ...this._ownFields(), project_id: window.Projects?.current()?.id };
+
+            },
+
+            _ownFields() {
                 return { file_tools: document.getElementById('files-toggle').checked, internet_access: document.getElementById('internet-toggle').checked, user_name: this.data.name || undefined, user_work: this.data.work || undefined };
             },
 
@@ -7036,7 +7042,12 @@ const VizBlocks = (() => {
                 }
 
                 const startOfToday = new Date().setHours(0, 0, 0, 0);
+                const projects = new Map((window.Projects?.list() || []).map(p => [p.id, p]));
+                const projectOf = conv => projects.get(conv.projectId);
+                matches.sort((a, b) => (projectOf(b) ? 1 : 0) - (projectOf(a) ? 1 : 0)
+                    || String(projectOf(a)?.id || '').localeCompare(String(projectOf(b)?.id || '')));
                 const groupOf = conv => {
+                    if (projectOf(conv)) return conv.projectId;
                     if (conv.pinned) return 'Pinned';
                     const time = Number(new Date(conv.timestamp));
                     if (time >= startOfToday) return 'Today';
@@ -7045,11 +7056,14 @@ const VizBlocks = (() => {
                 let lastGroup = '';
                 list.innerHTML = matches.map(conv => {
                     const group = groupOf(conv);
-                    const heading = group === lastGroup ? '' : `<div class="conversation-group">${group}</div>`;
+                    const project = projectOf(conv);
+                    const heading = group === lastGroup ? '' : project
+                        ? `<button type="button" class="sidebar-link sidebar-project" data-link-id="projects" data-project-id="${this.escapeHtml(project.id)}">${this.escapeHtml(project.name)}</button>`
+                        : `<div class="conversation-group">${group}</div>`;
                     lastGroup = group;
                     const title = this.escapeHtml(conv.title || 'Untitled conversation');
                     return `${heading}
-                    <div class="conversation-item ${conv.id === this.currentConversationId ? 'active' : ''}"
+                    <div class="conversation-item ${project ? 'in-project ' : ''}${conv.id === this.currentConversationId ? 'active' : ''}"
                          data-conv-id="${conv.id}" tabindex="0" title="${new Date(conv.timestamp).toLocaleDateString()}">
                         <div class="flex items-center gap-2">
                             <div class="conversation-title truncate flex-1">${title}</div>
@@ -7058,6 +7072,12 @@ const VizBlocks = (() => {
                     </div>`;
                 }).join('');
 
+                list.querySelectorAll('.sidebar-project').forEach(button => {
+                    button.addEventListener('click', () => {
+                        window.Shell?.closeSidebar();
+                        window.Projects?.open(button.dataset.projectId);
+                    });
+                });
                 // Add click handlers
                 list.querySelectorAll('.conversation-item').forEach(item => {
                     item.addEventListener('click', () => this.loadConversation(item.dataset.convId));

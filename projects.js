@@ -63,6 +63,19 @@
         }
         state.loading = false;
         render();
+        refreshChrome();
+    }
+
+    // Project names also show in the sidebar and the chat header.
+    function refreshChrome() {
+        getComms()?.loadConversationsList?.();
+        window.ChatMenu?.refreshTitle?.();
+    }
+
+    function currentProject() {
+        const id = getComms()?.currentConversationId;
+        const chat = readLocalChats().find(entry => entry?.id === id);
+        return state.projects.find(project => project.id === chat?.projectId) || null;
     }
 
     async function createProject() {
@@ -143,7 +156,7 @@
         } else {
             server?.saveChat?.(chat);
         }
-        getComms()?.loadConversationsList?.();
+        refreshChrome();
         return true;
     }
 
@@ -516,6 +529,7 @@
     }
 
     function init() {
+        loadProjects();
         document.addEventListener('keydown', event => {
             if (event.key === 'Escape') {
                 if (pickerEl) { closePicker(); return; }
@@ -536,6 +550,8 @@
         close,
         isOpen,
         pickFor,
+        list: () => state.projects,
+        current: currentProject,
         init,
         _linkChat: linkChat,
         _formatDate: formatDate

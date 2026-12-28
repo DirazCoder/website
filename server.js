@@ -2316,6 +2316,13 @@ async function handleChatProxy(req, res) {
                     + `Font: ${system.font}\nSpacing: ${system.spacing}px, corner radius: ${system.radius}px\n`
                     + (system.notes ? `Notes: ${String(system.notes).slice(0, 2000)}\n` : '');
             })();
+            const projectPrompt = (() => {
+                let project = null;
+                try { project = store.listProjects().find(item => item.id === requestData.project_id); } catch { return ''; }
+                if (!project) return '';
+                return `\n\n[PROJECT: ${String(project.name).slice(0, 200)}]\nThis chat belongs to this project.`
+                    + (project.instructions ? ` Follow the user's project instructions:\n${String(project.instructions).slice(0, 20000)}` : '');
+            })();
             const baseSystemContent = custom_prompt || BASE_PROMPT
                 + `\n\n${imageDescription ? `\n[IMAGE ATTACHED]: ${imageDescription}\n` : ''}${memoryContext}`;
 
@@ -2324,7 +2331,7 @@ const useToolCalling = stream && !isImageGenMode;
 const systemContent = (useToolCalling
     ? baseSystemContent + HTML_PREVIEW_PROMPT + AGENT_PROMPT + TASK_LIST_PROMPT + formatTaskList(taskState) + '\n</task_list>' + (enable_charts === false ? '' : CHART_PROMPT)
                 : baseSystemContent + HTML_PREVIEW_PROMPT + NO_TOOLS_PROMPT + (enable_charts === false ? '' : CHART_PROMPT))
-                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands run without a network; web tools and connectors are unavailable.' : '') + (fileTools === false ? '\n\nThe user turned off file creation and editing. Commands still run, but the filesystem is read-only.' : '') + (artifactContext ? `\n\n${artifactContext}` : '') + designSystemPrompt;
+                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + projectPrompt + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands run without a network; web tools and connectors are unavailable.' : '') + (fileTools === false ? '\n\nThe user turned off file creation and editing. Commands still run, but the filesystem is read-only.' : '') + (artifactContext ? `\n\n${artifactContext}` : '') + designSystemPrompt;
 
             // ── Step 6: Handle streaming vs non-streaming ────────────────────
             const cacheInfo = trackPromptCache(session_id, systemContent);
