@@ -156,7 +156,7 @@
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = label;
-        if (opts.danger) button.style.color = 'var(--app-danger)';
+        button.className = `doc-btn${opts.primary ? ' primary' : ''}${opts.danger ? ' danger' : ''}`;
         button.addEventListener('click', event => { event.stopPropagation(); onClick(); });
         return button;
     }
@@ -168,7 +168,14 @@
         if (state.loading) { contentEl.appendChild(statusNode('Loading…')); return; }
         if (state.error) contentEl.appendChild(statusNode(state.error));
         if (!state.documents.length) {
-            contentEl.appendChild(statusNode('No documents yet. Create one — it can be exported as .md or .docx.'));
+            const empty = document.createElement('div');
+            empty.className = 'documents-empty';
+            const title = document.createElement('h3');
+            title.textContent = 'No documents yet';
+            const hint = document.createElement('p');
+            hint.textContent = 'Write in markdown, then export as .md or .docx.';
+            empty.append(title, hint, mkButton('Create a document', newDocument, { primary: true }));
+            contentEl.appendChild(empty);
             return;
         }
         for (const doc of state.documents) contentEl.appendChild(documentRow(doc));
@@ -183,6 +190,7 @@
     function documentRow(doc) {
         const row = document.createElement('div');
         row.className = 'document-row';
+        row.addEventListener('click', () => openEditor(doc.id));
         const main = document.createElement('div');
         main.className = 'document-row-main';
         const title = document.createElement('div');
@@ -237,7 +245,7 @@
         const actions = document.createElement('div');
         actions.className = 'document-button-row';
         actions.append(
-            mkButton('Save', saveEditor),
+            mkButton('Save', saveEditor, { primary: true }),
             mkButton(state.preview ? 'Edit' : 'Preview', () => { state.preview = !state.preview; render(); }),
             mkButton('Export .md', () => exportDocument('md')),
             mkButton('Export .docx', () => exportDocument('docx')),
@@ -309,7 +317,7 @@
         heading.textContent = 'Documents';
         const actions = document.createElement('div');
         actions.className = 'documents-actions';
-        actions.append(mkButton('New document', newDocument), Object.assign(mkButton('Close', close), { className: 'app-close', title: 'Close' }));
+        actions.append(mkButton('New document', newDocument, { primary: true }), Object.assign(mkButton('Close', close), { className: 'app-close', title: 'Close' }));
         bar.append(heading, actions);
 
         contentEl = document.createElement('div');
