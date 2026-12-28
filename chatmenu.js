@@ -78,6 +78,15 @@
         getComms()?.deleteConversation(entry.id);
     }
 
+    function addToProject() {
+        const entry = currentEntry();
+        if (!entry) return;
+        closeMenu();
+        if (window.Projects && typeof window.Projects.pickFor === 'function') {
+            window.Projects.pickFor(entry.id);
+        }
+    }
+
     async function toggleShare() {
         const entry = currentEntry();
         if (!entry) return;
@@ -217,7 +226,7 @@
         menuEl.replaceChildren();
         menuEl.appendChild(menuItem(entry.pinned ? 'Unpin chat' : 'Pin chat', 'P', togglePin));
         menuEl.appendChild(menuItem('Rename chat', 'R', rename));
-        // Add to project appears when the Projects screen exists (item 8).
+        menuEl.appendChild(menuItem('Add to project', '', addToProject));
         menuEl.appendChild(menuItem('Share chat', '', toggleShare));
         const separator = document.createElement('div');
         separator.className = 'chat-menu-separator';

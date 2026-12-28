@@ -2682,6 +2682,57 @@ function handleStore(req, res, pathname) {
         return json(405, { error: 'Method not allowed' });
     }
 
+    if (pathname === '/api/store/projects') {
+        if (req.method === 'GET') {
+            try { return json(200, { projects: store.listProjects() }); }
+            catch (e) { return json(500, { error: e.message }); }
+        }
+        if (req.method === 'POST') {
+            return readBody().then(payload => {
+                const name = String(payload?.name || '').trim().slice(0, 200);
+                if (!name) throw new Error('Project name must be non-empty');
+                const project = {
+                    id: `proj-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                    name,
+                    instructions: String(payload.instructions || '').slice(0, 20000)
+                };
+                store.upsertProject(project);
+                json(200, { success: true, project });
+            }).catch(error => json(400, { error: error.message }));
+        }
+        if (req.method === 'PUT') {
+            return readBody().then(payload => {
+                if (!payload || typeof payload.id !== 'string' || !payload.id) throw new Error('Project must have a string id');
+                const existing = store.listProjects().find(p => p.id === payload.id);
+                if (!existing) throw new Error('Project not found');
+                const name = String(payload.name ?? existing.name).trim().slice(0, 200);
+                if (!name) throw new Error('Project name must be non-empty');
+                store.upsertProject({ ...existing, name,
+                    instructions: String(payload.instructions ?? existing.instructions).slice(0, 20000) });
+                json(200, { success: true });
+            }).catch(error => json(400, { error: error.message }));
+        }
+        return json(405, { error: 'Method not allowed' });
+    }
+
+    if (pathname.startsWith('/api/store/projects/')) {
+        const id = decodeURIComponent(pathname.slice('/api/store/projects/'.length));
+        try {
+            if (req.method === 'GET') {
+                const project = store.listProjects().find(p => p.id === id);
+                if (!project) return json(404, { error: 'Project not found' });
+                const chats = store.listChats().filter(chat => chat?.projectId === id);
+                return json(200, { project, chats });
+            }
+            if (req.method === 'DELETE') {
+                return json(store.deleteProject(id) ? 200 : 404, { success: true });
+            }
+        } catch (e) {
+            return json(500, { error: e.message });
+        }
+        return json(405, { error: 'Method not allowed' });
+    }
+
     if (pathname === '/api/store/artifacts' && req.method === 'GET') {
         try {
             return json(200, { artifacts: store.listArtifacts() });
@@ -4459,6 +4510,7 @@ const server = http.createServer((req, res) => {
     }
     if (pathname === '/api/store/chats' || pathname.startsWith('/api/store/chats/')
         || pathname === '/api/store/artifacts'
+        || pathname === '/api/store/projects' || pathname.startsWith('/api/store/projects/')
         || pathname === '/api/store/settings' || pathname === '/api/store/search') {
         handleStore(req, res, pathname);
         return;

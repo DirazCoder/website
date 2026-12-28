@@ -147,14 +147,12 @@
     const pendingSaves = new Map();   // chat id -> timeout
     const inFlight = new Set();
 
-    function saveChat(conversation) {
-        if (!conversation || typeof conversation.id !== 'string' || !conversation.id) return;
+    function queueSave(conversation, delay) {
         clearTimeout(pendingSaves.get(conversation.id));
         pendingSaves.set(conversation.id, setTimeout(() => {
             pendingSaves.delete(conversation.id);
             if (inFlight.has(conversation.id)) {
-                // A save is already running; schedule this one again afterwards.
-                saveChat(conversation);
+                queueSave(conversation, 60);   // a save is running; retry just after
                 return;
             }
             inFlight.add(conversation.id);
@@ -162,17 +160,41 @@
                 .catch(error => console.warn('[ServerStore] Chat save failed:', error.message))
                 .finally(() => {
                     inFlight.delete(conversation.id);
-                    // If another save was queued behind this one, run it soon.
-                    if (pendingSaves.has(conversation.id)) {
-                        const timer = pendingSaves.get(conversation.id);
-                        clearTimeout(timer);
-                        pendingSaves.set(conversation.id, setTimeout(() => {
-                            pendingSaves.delete(conversation.id);
-                            saveChat(conversation);
-                        }, 50));
-                    }
+                    if (pendingSaves.has(conversation.id)) queueSave(conversation, 0);
                 });
-        }, 800));
+        }, delay));
+    }
+
+    function saveChat(conversation) {
+        if (!conversation || typeof conversation.id !== 'string' || !conversation.id) return;
+        queueSave(conversation, 800);
+    }
+
+    // Immediate variant for callers that need the server copy in place before
+    // reading it back (for example the Projects screen after linking a chat).
+    function saveChatNow(conversation) {
+        if (!conversation || typeof conversation.id !== 'string' || !conversation.id) {
+            return Promise.resolve(false);
+        }
+        clearTimeout(pendingSaves.get(conversation.id));
+        pendingSaves.delete(conversation.id);
+        const attempt = () => {
+            inFlight.add(conversation.id);
+            return api('PUT', '/api/store/chats', conversation)
+                .then(() => true)
+                .catch(error => {
+                    console.warn('[ServerStore] Chat save failed:', error.message);
+                    return false;
+                })
+                .finally(() => {
+                    inFlight.delete(conversation.id);
+                    if (pendingSaves.has(conversation.id)) queueSave(conversation, 0);
+                });
+        };
+        if (inFlight.has(conversation.id)) {
+            return new Promise(resolve => setTimeout(() => resolve(attempt()), 60));
+        }
+        return attempt();
     }
 
     function deleteChat(id) {
@@ -190,6 +212,7 @@
     window.ServerStore = {
         migrate,
         saveChat,
+        saveChatNow,
         deleteChat,
         searchChats,
         settingsSnapshot,
