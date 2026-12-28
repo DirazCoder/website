@@ -13,7 +13,7 @@ Skipped/blocked items record the reason here.
 | 6 | Global search Ctrl+Shift+K | done | `search.js`/`search.css`: command palette over `/api/store/search` (chats via FTS5 with snippets, artifacts, projects). Arrow keys + Enter select, Escape/backdrop closes, sidebar "Search" link registered. Results are text-only (no innerHTML). Opening a result loads the chat (fetching it into the local cache first if needed) or the artifact panel. Verified in browser: typed query found an old chat, Enter opened it; palette fits 375px. Tests: `tests/search.test.js` + extended `tests/store-api.test.js`. |
 | 7 | Your library | done | `library.js`/`library.css`: dialog with Recents / Artifacts / Chats tabs, text search, type filter (artifacts), active/archived filter (chats+recents), New chat button, loading/error/empty states per tab. Archive/unarchive + delete (confirm) on chats; archived chats leave Recents. Sidebar "Your library" link registered. All rows text-only rendering. Browser-verified on desktop + screenshots; tests in `tests/library.test.js` (6). |
 | 8 | Projects | done | `projects.js`/`projects.css` + `/api/store/projects` routes: create, search, rename, delete (chats kept, unlinked); per-project detail shows chats, files (artifacts of its chats) and custom instructions (saved via PUT). Add a chat from the project screen or via the chat "..." menu picker; links save through ServerStore.saveChatNow (immediate flush, no debounce race). Sidebar "Projects" link; search palette opens projects. Browser-verified end to end (create -> instructions -> rename -> add chat via menu picker -> delete). Tests: `tests/projects.test.js` (server CRUD + linking, client linkChat). |
-| 9 | "+" menu in message box | | |
+| 9 | "+" menu in message box | done | `plusmenu.js`: the Attach button is now a "+" button opening a flat dropdown with only working entries — Upload files (Ctrl+U, existing file input), Your artifacts (opens the artifact panel when the chat has one), Add to project (picker), Web search on/off (drives the existing composer toggle). Take a screenshot / Design system / Plugins register when built (items 11-13). Menu opens upward from the composer, Escape/outside-click closes, entries are text-only. Browser-verified; tests: `tests/plusmenu.test.js`. |
 | 10 | Upload window | | |
 | 11 | Screenshot capture | | |
 | 12 | Design systems | | |
@@ -41,7 +41,7 @@ Skipped/blocked items record the reason here.
 | # | Item | Why not built |
 |---|------|---------------|
 | 8 | Projects | BUILT (removed from skipped list) |
-| 9 | "+" menu | Not reached. Replaces the attach button; should show only entries whose screens exist (Upload, Web search exist today). |
+| 9 | "+" menu | BUILT (removed from skipped list) |
 | 10 | Upload window | Not reached; drag-and-drop and paste onto the chat still work from the existing composer. |
 | 11 | Screenshot (getDisplayMedia) | Not reached; needs localhost/HTTPS which the dev environment cannot demonstrate. |
 | 12 | Design systems | Not reached. |
