@@ -24,9 +24,11 @@
     <script src="shell.js"></script>
     <script src="search.js"></script>
     <script src="library.js"></script>
+    <script src="chatmenu.js"></script>
     <link rel="stylesheet" href="shell.css">
     <link rel="stylesheet" href="search.css">
     <link rel="stylesheet" href="library.css">
+    <link rel="stylesheet" href="chatmenu.css">
 <script>
 const MATHJAX_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js';
 const MATH_SOURCE_PATTERN = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?!\$)(?:\\.|[^\\$\n])+(?<!\\)\$(?!\$)/;
@@ -3465,6 +3467,8 @@ const VizBlocks = (() => {
                 <button id="toggle-sidebar" type="button" aria-label="Toggle conversation sidebar" title="Toggle conversation sidebar" class="shrink-0 text-gray-400 hover:text-cyan-400 transition-colors">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
                 </button>
+                        <span id="chat-title" class="chat-title" title="Current conversation"></span>
+                        <button id="chat-menu-btn" type="button" aria-label="Chat options" title="Chat options" class="chat-menu-btn" aria-haspopup="menu">&#8943;</button>
                 <button id="chat-search-toggle" type="button" aria-label="Search messages" aria-controls="chat-search-bar" aria-expanded="false" title="Search messages" onclick="Comms.toggleSearch()" class="shrink-0 text-gray-400 hover:text-cyan-400 transition-colors">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-4.34-4.34M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg>
                 </button>
@@ -6967,7 +6971,8 @@ const VizBlocks = (() => {
                 const query = document.getElementById('conversation-search-input')?.value.trim().toLocaleLowerCase() || '';
                 const matches = conversations.filter(conv =>
                     String(conv.title || '').toLocaleLowerCase().includes(query)
-                );
+                ).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)
+                    || (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
                 if (!matches.length) {
                     list.innerHTML = '<div class="sidebar-empty">No matching chats.</div>';
                     return;
@@ -6978,6 +6983,7 @@ const VizBlocks = (() => {
                          data-conv-id="${conv.id}">
                         <div class="flex items-center gap-2">
                             <div class="conversation-title truncate flex-1">${this.escapeHtml(conv.title || 'Untitled conversation')}</div>
+                            ${conv.pinned ? '<span class="conversation-pin-badge">Pinned</span>' : ''}
                             <button type="button" class="delete-conversation-btn"
                                     data-conv-id="${conv.id}" aria-label="Delete conversation">Delete</button>
                         </div>

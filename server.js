@@ -2730,6 +2730,107 @@ function handleStore(req, res, pathname) {
     return json(404, { error: 'Not found' });
 }
 
+
+// Mask anything that looks like a key or token before a chat is shared.
+function scrubSecrets(text) {
+    return String(text)
+        .replace(/\b(ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|nvapi-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._-]{16,})/g, '[redacted]')
+        .replace(/\b[A-Fa-f0-9]{40,}\b/g, '[redacted]');
+}
+
+function escapeHtmlText(text) {
+    return String(text)
+        .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+}
+
+function publicBaseUrl(req) {
+    const host = req.headers.host || `localhost:${PORT}`;
+    return `http://${host}`;
+}
+
+function handleShare(req, res) {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 64 * 1024) req.destroy(); });
+    req.on('end', () => {
+        try {
+            const { conversationId, action = 'status' } = JSON.parse(body || '{}');
+            if (!conversationId || typeof conversationId !== 'string') {
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'conversationId required' }));
+                return;
+            }
+            if (action === 'status') {
+                const token = store.getShareByConversation(conversationId);
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ shared: !!token, url: token ? `${publicBaseUrl(req)}/share/${token}` : null }));
+                return;
+            }
+            if (action === 'on') {
+                if (!store.getChat(conversationId)) {
+                    res.writeHead(404, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ error: 'Chat not found' }));
+                    return;
+                }
+                const token = store.createShareToken(conversationId);
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ success: true, url: `${publicBaseUrl(req)}/share/${token}` }));
+                return;
+            }
+            if (action === 'off') {
+                store.deleteShare(conversationId);
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ success: true }));
+                return;
+            }
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Unknown action' }));
+        } catch (e) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Invalid JSON' }));
+        }
+    });
+}
+
+// Read-only shared chat page: server-rendered static HTML, strict CSP, no app code.
+function handleSharedChatPage(req, res, token) {
+    try {
+        const chat = store.getSharedChat(token);
+        if (!chat) {
+            res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Not found</title></head><body style="font-family:system-ui;background:#191919;color:#f2f2f2;display:grid;place-items:center;height:100vh"><p>This chat is not shared (or sharing was turned off).</p></body></html>');
+            return;
+        }
+        const parts = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+            `<title>${escapeHtmlText(scrubSecrets(String(chat.title || 'Shared chat')))} - shared</title>`,
+            '<style>body{font-family:system-ui,sans-serif;background:#191919;color:#f2f2f2;max-width:720px;margin:0 auto;padding:24px}h1{font-size:18px;font-weight:600}.msg{margin:14px 0;padding:12px 14px;border:1px solid #3a3a3a;border-radius:10px;background:#222;white-space:pre-wrap;word-break:break-word;font-size:14px}.role{font-size:11px;color:#a0a0a0;margin-bottom:6px}</style>',
+            '</head><body><h1>' + escapeHtmlText(scrubSecrets(String(chat.title || 'Shared chat'))) + '</h1>',
+            '<p style="color:#a0a0a3;font-size:12px">Read-only shared chat.</p>'];
+        for (const message of Array.isArray(chat.history) ? chat.history : []) {
+            if (!message || message.role === 'tool') continue;
+            let text = '';
+            if (typeof message.content === 'string') text = message.content;
+            else if (Array.isArray(message.content)) {
+                text = message.content.filter(p => p?.type === 'text').map(p => p.text).join('\n');
+            }
+            if (!text.trim()) continue;
+            parts.push(`<div class="msg"><div class="role">${message.role === 'user' ? 'User' : 'Assistant'}</div>${escapeHtmlText(scrubSecrets(text))}</div>`);
+        }
+        parts.push('</body></html>');
+        res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'private, no-store',
+            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+            'X-Content-Type-Options': 'nosniff',
+            'Referrer-Policy': 'no-referrer'
+        });
+        res.end(parts.join(''));
+    } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'text/plain' });
+        res.end('Error loading shared chat');
+    }
+}
+
 function handleMemories(req, res, sessionId) {
     const memories = getSessionMemories(sessionId);
 
@@ -4362,6 +4463,9 @@ const server = http.createServer((req, res) => {
         handleStore(req, res, pathname);
         return;
     }
+    if (pathname === '/api/share' && req.method === 'POST') { handleShare(req, res); return; }
+    const shareMatch = pathname.match(/^\/share\/([0-9a-f]{16,128})$/);
+    if (shareMatch && req.method === 'GET') { handleSharedChatPage(req, res, shareMatch[1]); return; }
     if (handleMCPAction(req, res, pathname)) return;
     if (pathname === '/api/mcp') { handleMCPConfig(req, res); return; }
 

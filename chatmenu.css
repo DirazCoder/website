@@ -1,0 +1,93 @@
+/* Chat "..." menu, chat title and pinning. Flat per DESIGN.md. */
+
+.chat-title {
+    font: 400 14px/1.2 var(--app-font);
+    color: var(--app-muted);
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-menu-btn {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--app-radius);
+    color: var(--app-muted);
+    font: 600 16px/1 var(--app-font);
+    cursor: pointer;
+}
+
+.chat-menu-btn:hover { background: var(--app-surface-hover); color: #fff; }
+
+.chat-menu {
+    position: fixed;
+    z-index: 950;
+    min-width: 200px;
+    padding: 6px;
+    background: #303030;
+    border: 1px solid var(--app-border-input);
+    border-radius: 12px;
+}
+
+.chat-menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 12px;
+    background: transparent;
+    border: 0;
+    border-radius: var(--app-radius);
+    font: 400 13px/1.2 var(--app-font);
+    color: var(--app-text-2);
+    text-align: left;
+    cursor: pointer;
+}
+
+.chat-menu button:hover { background: #3d3d3d; }
+.chat-menu .chat-menu-hint { margin-left: auto; font-size: 11px; color: var(--app-muted); }
+.chat-menu .chat-menu-danger { color: var(--app-danger); }
+
+.chat-menu-separator {
+    height: 1px;
+    margin: 4px 8px;
+    background: var(--app-border-soft);
+}
+
+.conversation-pin-badge {
+    flex: none;
+    padding: 1px 6px;
+    border: 1px solid var(--app-border-input);
+    border-radius: 999px;
+    font: 400 10px/1.4 var(--app-font);
+    color: var(--app-muted);
+}
+
+.share-dialog {
+    width: min(460px, 100%);
+    padding: 20px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius-lg);
+}
+
+.share-dialog h3 { font: 600 16px/1.3 var(--app-font); color: var(--app-text); margin-bottom: 8px; }
+.share-dialog p { font: 400 13px/1.5 var(--app-font); color: var(--app-muted); margin-bottom: 12px; }
+.share-url-row { display: flex; gap: 8px; margin-bottom: 14px; }
+.share-url-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 9px 12px;
+    background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius-md);
+    font: 400 12px/1.2 ui-monospace, monospace;
+    color: var(--app-text-2);
+}
+.share-dialog .share-actions { display: flex; gap: 8px; justify-content: flex-end; }

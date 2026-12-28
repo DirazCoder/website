@@ -11,6 +11,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
+const { randomUUID } = require('node:crypto');
 
 // Chat search body cap: the FTS index only needs the words, not every byte.
 const MAX_FTS_BODY_CHARS = 200000;
@@ -69,6 +70,11 @@ function initialize(appDataDir) {
         CREATE TABLE IF NOT EXISTS mcp_servers (
             id TEXT PRIMARY KEY,
             data TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS shared_chats (
+            token TEXT PRIMARY KEY,
+            conversation_id TEXT NOT NULL UNIQUE,
+            created_at INTEGER NOT NULL DEFAULT 0
         );
         CREATE VIRTUAL TABLE IF NOT EXISTS chats_fts USING fts5(
             chat_id UNINDEXED, title, body, tokenize = 'unicode61'
@@ -435,6 +441,34 @@ function deleteProject(id) {
     return result.changes > 0;
 }
 
+
+// ── Shared chats (read-only unguessable links) ────────────────────────────────
+
+function createShareToken(conversationId) {
+    requireDb().prepare('DELETE FROM shared_chats WHERE conversation_id = ?').run(String(conversationId));
+    let token;
+    do { token = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, ''); }
+    while (requireDb().prepare('SELECT 1 FROM shared_chats WHERE token = ?').get(token));
+    requireDb().prepare('INSERT INTO shared_chats (token, conversation_id, created_at) VALUES (?, ?, ?)')
+        .run(token, String(conversationId), Date.now());
+    return token;
+}
+
+function getSharedChat(token) {
+    const row = requireDb().prepare('SELECT conversation_id FROM shared_chats WHERE token = ?').get(String(token || ''));
+    return row ? getChat(row.conversation_id) : null;
+}
+
+function getShareByConversation(conversationId) {
+    const row = requireDb().prepare('SELECT token FROM shared_chats WHERE conversation_id = ?').get(String(conversationId));
+    return row ? row.token : null;
+}
+
+function deleteShare(conversationId) {
+    const result = requireDb().prepare('DELETE FROM shared_chats WHERE conversation_id = ?').run(String(conversationId));
+    return result.changes > 0;
+}
+
 function safeParse(text, fallback) {
     try { return JSON.parse(text); } catch { return fallback; }
 }
@@ -474,6 +508,11 @@ module.exports = {
     upsertProject,
     listProjects,
     deleteProject,
+    // shared chats
+    createShareToken,
+    getSharedChat,
+    getShareByConversation,
+    deleteShare,
     // test seams
     _dbPathFor: dir => path.join(dir, 'aether.db'),
     _close() { if (db) { db.close(); db = null; } }
