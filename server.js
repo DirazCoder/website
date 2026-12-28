@@ -2189,6 +2189,21 @@ async function handleChatProxy(req, res) {
                 ? `\n[LONG-TERM MEMORIES]:\n${memories.slice(-5).map(m => `- ${m.content}`).join('\n')}\n`
                 : '';
 
+            // The user's default design system rides along with every turn, so
+            // pages the AI builds pick it up. The chat interface itself never changes.
+            const designSystemPrompt = (() => {
+                let data = null;
+                try { data = store.getSetting('aether-design-systems'); } catch { return ''; }
+                const parsed = data && typeof data === 'object' ? data : null;
+                const systems = Array.isArray(parsed?.systems) ? parsed.systems : [];
+                const system = systems.find(item => item && item.id === parsed.defaultId);
+                if (!system) return '';
+                return '\n\n[USER DESIGN SYSTEM — apply to pages and UI you build (HTML artifacts), never to this chat interface]\n'
+                    + `Name: ${String(system.name || 'Untitled').slice(0, 80)}\n`
+                    + `Colors: primary ${system.primary}, secondary ${system.secondary}, background ${system.background}, surface ${system.surface}, text ${system.text}\n`
+                    + `Font: ${system.font}\nSpacing: ${system.spacing}px, corner radius: ${system.radius}px\n`
+                    + (system.notes ? `Notes: ${String(system.notes).slice(0, 2000)}\n` : '');
+            })();
             const baseSystemContent = custom_prompt || BASE_PROMPT
                 + `\n\n${imageDescription ? `\n[IMAGE ATTACHED]: ${imageDescription}\n` : ''}${memoryContext}`;
 
@@ -2197,7 +2212,7 @@ const useToolCalling = stream && !isImageGenMode;
 const systemContent = (useToolCalling
     ? baseSystemContent + HTML_PREVIEW_PROMPT + AGENT_PROMPT + TASK_LIST_PROMPT + formatTaskList(taskState) + '\n</task_list>' + (enable_charts === false ? '' : CHART_PROMPT)
                 : baseSystemContent + HTML_PREVIEW_PROMPT + NO_TOOLS_PROMPT + (enable_charts === false ? '' : CHART_PROMPT))
-                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands run without a network; web tools and connectors are unavailable.' : '') + (fileTools === false ? '\n\nThe user turned off file creation and editing. Commands still run, but the filesystem is read-only.' : '') + (artifactContext ? `\n\n${artifactContext}` : '');
+                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands run without a network; web tools and connectors are unavailable.' : '') + (fileTools === false ? '\n\nThe user turned off file creation and editing. Commands still run, but the filesystem is read-only.' : '') + (artifactContext ? `\n\n${artifactContext}` : '') + designSystemPrompt;
 
             // ── Step 6: Handle streaming vs non-streaming ────────────────────
             const cacheInfo = trackPromptCache(session_id, systemContent);

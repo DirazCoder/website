@@ -1,0 +1,140 @@
+/* Design systems dialog: list, editor, live preview (preview only — never the app). */
+
+.design-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 850;
+    background: rgba(0, 0, 0, 0.65);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.design-dialog {
+    width: min(760px, 100%);
+    max-height: min(680px, 100%);
+    display: flex;
+    flex-direction: column;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius-lg);
+    overflow: hidden;
+}
+
+.design-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--app-border-soft);
+}
+
+.design-bar h2 { font: 600 18px/1.2 var(--app-font); color: var(--app-text); }
+.design-actions { display: flex; gap: 8px; }
+
+.design-content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px clamp(16px, 3vw, 28px);
+}
+
+.design-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 12px;
+    margin-bottom: 6px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--app-radius-md);
+    text-align: left;
+    cursor: pointer;
+}
+
+.design-row:hover { background: var(--app-surface-hover); }
+.design-row-main { flex: 1; min-width: 0; }
+
+.design-row-title {
+    font: 400 14px/1.3 var(--app-font);
+    color: var(--app-text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.design-row-sub {
+    font: 400 12px/1.4 var(--app-font);
+    color: var(--app-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.design-status {
+    padding: 32px 16px;
+    text-align: center;
+    font: 400 13px/1.6 var(--app-font);
+    color: var(--app-muted);
+}
+
+.design-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.design-form .design-full { grid-column: 1 / -1; }
+
+.design-field { display: flex; flex-direction: column; gap: 4px; }
+.design-field label { font: 500 12px/1.2 var(--app-font); color: var(--app-muted); }
+
+.design-field input[type="text"],
+.design-field input[type="number"],
+.design-field select,
+.design-field textarea {
+    padding: 8px 10px;
+    background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius-md);
+    font: 400 13px/1.4 var(--app-font);
+    color: var(--app-text-2);
+}
+
+.design-field input[type="color"] {
+    width: 52px;
+    height: 34px;
+    padding: 2px;
+    background: var(--app-surface-2);
+    border: 1px solid var(--app-border-input);
+    border-radius: var(--app-radius-md);
+}
+
+.design-colors { display: flex; gap: 12px; flex-wrap: wrap; }
+.design-color { display: flex; align-items: center; gap: 6px; font: 400 12px/1 var(--app-font); color: var(--app-muted); }
+
+.design-button-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
+.design-preview {
+    margin-top: 18px;
+    padding: 16px;
+    border: 1px solid var(--app-border-soft);
+    border-radius: var(--app-radius-md);
+}
+
+.design-preview-label { font: 600 13px/1.2 var(--app-font); color: var(--app-text); margin-bottom: 10px; }
+.design-preview-card { padding: 16px; transition: all .15s; }
+
+.design-back {
+    background: transparent;
+    border: 0;
+    color: var(--app-muted);
+    font: 400 13px/1.2 var(--app-font);
+    cursor: pointer;
+    padding: 4px 0;
+}
+
+.design-back:hover { color: #fff; }
+
+@media (max-width: 640px) {
+    .design-dialog { height: 100dvh; border-radius: 0; }
+    .design-form { grid-template-columns: 1fr; }
+}
