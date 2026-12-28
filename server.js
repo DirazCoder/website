@@ -597,8 +597,8 @@ for (const tool of AGENT_TOOLS) {
 }
 
 // Offline, run_command still works but gets no network. Sub-agents are withheld because they don't inherit that.
-// Commands can write files, so turning file tools off has to withhold them too.
-const FILE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'delete_file', 'present_files', 'run_command', 'spawn_agent']);
+// Commands stay available with file tools off.
+const FILE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'delete_file', 'present_files', 'spawn_agent']);
 const ONLINE_TOOLS = new Set(['web_search', 'web_fetch', 'screenshot_page', 'spawn_agent']);
 const needsInternet = name => ONLINE_TOOLS.has(name) || String(name).startsWith('mcp_');
 
@@ -2131,7 +2131,7 @@ const useToolCalling = stream && !isImageGenMode;
 const systemContent = (useToolCalling
     ? baseSystemContent + HTML_PREVIEW_PROMPT + AGENT_PROMPT + TASK_LIST_PROMPT + formatTaskList(taskState) + '\n</task_list>' + (enable_charts === false ? '' : CHART_PROMPT)
                 : baseSystemContent + HTML_PREVIEW_PROMPT + NO_TOOLS_PROMPT + (enable_charts === false ? '' : CHART_PROMPT))
-                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands run without a network; web tools and connectors are unavailable.' : '') + (fileTools === false ? '\n\nThe user turned off file creation and commands.' : '') + (artifactContext ? `\n\n${artifactContext}` : '');
+                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands run without a network; web tools and connectors are unavailable.' : '') + (fileTools === false ? '\n\nThe user turned off file creation and editing. Do not create or edit files, including through commands.' : '') + (artifactContext ? `\n\n${artifactContext}` : '');
 
             // ── Step 6: Handle streaming vs non-streaming ────────────────────
             const cacheInfo = trackPromptCache(session_id, systemContent);
