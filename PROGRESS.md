@@ -21,7 +21,7 @@ Skipped/blocked items record the reason here.
 | 14 | Memory tools | done | Agent tools memory_save / memory_search / memory_update / memory_delete writing the same store the Settings memory panel reads (same session id), so a fact saved in one chat is found in a new chat. Works with both switches off (local). Tests: tests/agent-tools.test.js (live server module required directly). |
 | 15 | Past chat search | done | search_past_chats agent tool: FTS5 across all saved chats, returns title + ISO date + snippet; verified against a seeded chat. Local-only, works offline. |
 | 16 | Image search | done | `images-core.js` + `image_search` agent tool: Openverse first (mature=false, up to 8 results), Wikimedia Commons as fallback (filetype:bitmap search, thumbwidth 640). Returns title, image URL, source page, creator, license and ready-to-use markdown (`![title](url)` + source link) so pictures show in chat through the existing XSS-safe markdown image renderer (only https URLs survive sanitising; titles stripped of markdown/HTML-breaking chars). In ONLINE_TOOLS, so it is refused when the user turns internet off. Unit tests: `tests/images.test.js` (6 — mapping, sanitising, fallback, empty queries); live-verified against the real Openverse API from this sandbox and against the chat renderer. |
-| 17 | Weather, places, maps, itinerary | | |
+| 17 | Weather, places, maps, itinerary | done | `weather-core.js` (pure) + `weather` and `places` agent tools (Open-Meteo geocoding + forecast, both in ONLINE_TOOLS so they go off with internet) + `weather-cards.js`/`weather-cards.css` client renderer. Tool results include ready-made markdown with fenced weathercard/mapcard blocks; parseMarkdown routes them to InfoCards (VizBlocks pattern) — weather card shows place, current temp/description/wind/humidity, 5-day strip, "Weather data by Open-Meteo.com"; map card loads Leaflet from local vendor/ (npm-installed, no CDN), drops markers, and carries OpenStreetMap attribution. Unit tests: `tests/weather.test.js` (5); live-verified via the real Open-Meteo API (Berlin, slight rain, 5°C) and browser-verified: both cards render with markers, Leaflet loads, attribution shows. OSM raster tiles cannot load inside this sandbox's headless browser (no external egress) — they render on a normal internet-connected browser. Itineraries are answered by the AI using these tools; no separate card type was invented. |
 | 18 | Sports scores and standings | | |
 | 19 | Rich cards | | |
 | 20 | Publish pages | | |
@@ -47,7 +47,7 @@ Skipped/blocked items record the reason here.
 | 12 | Design systems | BUILT (removed from skipped list) |
 | 13 | Plugins | BUILT (removed from skipped list) |
 | 16 | Image search | BUILT (removed from skipped list) |
-| 17 | Weather/maps/itinerary | Not reached. |
+| 17 | Weather/maps/itinerary | BUILT (removed from skipped list) |
 | 18 | Sports scores | Not reached; no free no-key source verified yet, so nothing was invented. |
 | 19 | Cards | Not reached. |
 | 20 | Publish pages | Not reached. |
