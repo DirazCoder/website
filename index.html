@@ -2945,10 +2945,32 @@ const VizBlocks = (() => {
             background: #333 !important;
         }
         #char-count { display: none !important; }
-        #system { padding: clamp(20px, 5vw, 64px) !important; }
-        #system > .settings-panel {
-            width: min(100%, 760px);
-            margin: 8vh auto 0;
+        #system {
+            width: min(1040px, calc(100vw - 32px));
+            height: min(720px, calc(100dvh - 32px));
+            max-width: none;
+            max-height: none;
+            margin: auto;
+            padding: 0;
+            overflow: hidden;
+            border: 1px solid #3b3b3b;
+            border-radius: 16px;
+        }
+        #system[open] { display: flex; flex-direction: column; }
+        #system::backdrop { background: rgba(0,0,0,.65); }
+        .settings-bar { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid #333; }
+        .settings-bar h2 { font-size: 18px; font-weight: 600; }
+        #settings-close { width: 32px; height: 32px; font-size: 24px; line-height: 1; border-radius: 8px; }
+        #settings-close:hover, .settings-tabs button:hover { background: #2c2c2c; }
+        .settings-body { display: flex; flex: 1; min-height: 0; }
+        .settings-tabs { display: flex; flex-direction: column; gap: 4px; width: 220px; padding: 12px; border-right: 1px solid #333; }
+        .settings-tabs button { background: transparent; border: 0; padding: 10px 14px; text-align: left; font-size: 14px; border-radius: 10px; white-space: nowrap; }
+        .settings-tabs button[aria-current] { background: #343434; color: #fff; }
+        .settings-content { flex: 1; min-width: 0; overflow-y: auto; padding: 20px clamp(16px, 3vw, 32px); }
+        #system [data-panel][hidden] { display: none !important; }
+        @media (max-width: 640px) {
+            .settings-body { flex-direction: column; }
+            .settings-tabs { flex-direction: row; width: auto; overflow-x: auto; border-right: 0; border-bottom: 1px solid #333; }
         }
         .settings-panel .glass-panel {
             padding: clamp(20px, 4vw, 36px) !important;
@@ -2970,9 +2992,7 @@ const VizBlocks = (() => {
         .settings-panel select:focus { border-color: #777; }
         .legacy-settings {
             display: grid;
-            width: min(100%, 760px);
             gap: 14px;
-            margin: 18px auto 40px;
         }
         .legacy-settings > .glass-panel {
             padding: clamp(18px, 3vw, 26px) !important;
@@ -2987,22 +3007,6 @@ const VizBlocks = (() => {
         .legacy-settings .legacy-performance,
         .legacy-settings .legacy-model-settings,
         .legacy-settings .legacy-session-settings { display: none !important; }
-        .settings-section-heading {
-            margin: 16px 0 2px;
-            padding: 0 2px;
-        }
-        .settings-section-heading h3 {
-            margin: 0;
-            color: #f2f2f2;
-            font-size: 18px;
-            font-weight: 600;
-            letter-spacing: -0.02em;
-        }
-        .settings-section-heading p {
-            margin-top: 6px;
-            color: #999;
-            font-size: 13px;
-        }
         .legacy-settings h3 {
             color: #eee !important;
             text-shadow: none !important;
@@ -3855,13 +3859,22 @@ const VizBlocks = (() => {
             </section>
 
             <!-- SYSTEM Section -->
-            <section id="system" class="section absolute inset-0 hidden flex-col p-4 overflow-y-auto">
-                <div class="settings-panel">
+            <dialog id="system" aria-labelledby="settings-title">
+                <div class="settings-bar">
+                    <h2 id="settings-title">Settings</h2>
+                    <button type="button" id="settings-close" aria-label="Close settings">×</button>
+                </div>
+                <div class="settings-body">
+                <nav class="settings-tabs" aria-label="Settings sections">
+                    <button type="button" data-tab="model" aria-current="page">Model</button>
+                    <button type="button" data-tab="instructions">Instructions</button>
+                    <button type="button" data-tab="memory">Memory</button>
+                    <button type="button" data-tab="connectors">Connectors</button>
+                    <button type="button" data-tab="export">Export</button>
+                </nav>
+                <div class="settings-content">
+                <div class="settings-panel" data-panel="model">
                     <div class="glass-panel">
-                        <div class="mb-8">
-                            <h2 class="text-2xl font-semibold tracking-tight">Settings</h2>
-                            <p class="mt-2 text-sm text-gray-400">Choose the model that powers your conversations.</p>
-                        </div>
                         <label for="model-selector" class="mb-2 block text-sm font-medium">AI model</label>
                         <select id="model-selector" aria-describedby="model-info-badge">
                             <option value="gemini">Gemini 3.5 Flash Lite</option>
@@ -3873,11 +3886,6 @@ const VizBlocks = (() => {
                     </div>
                 </div>
                 <div class="legacy-settings">
-                    <div class="settings-section-heading">
-                        <h3>More AI features</h3>
-                        <p>Personalize how AETHER responds and manages your conversations.</p>
-                    </div>
-
                     <!-- System Status Header -->
                     <div class="legacy-status glass-panel p-4" style="border-color: rgba(0,243,255,0.4); background: linear-gradient(135deg, rgba(0,243,255,0.05) 0%, rgba(0,0,0,0) 100%);">
                         <div class="flex items-center justify-between mb-3">
@@ -4133,7 +4141,7 @@ const VizBlocks = (() => {
                     </div>
 
                     <!-- Custom Prompt Configuration -->
-                    <div class="legacy-prompt-settings glass-panel p-4" style="border-color: rgba(255,179,0,0.3); background: linear-gradient(135deg, rgba(255,179,0,0.04) 0%, rgba(0,0,0,0) 100%);">
+                    <div data-panel="instructions" hidden class="legacy-prompt-settings glass-panel p-4" style="border-color: rgba(255,179,0,0.3); background: linear-gradient(135deg, rgba(255,179,0,0.04) 0%, rgba(0,0,0,0) 100%);">
                         <h3 class="font-bold tracking-wider mb-3 flex items-center gap-2" style="color: #ffb300;">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                             ✏ CUSTOM SYSTEM PROMPT
@@ -4174,7 +4182,7 @@ const VizBlocks = (() => {
                     </div>
 
                     <!-- Memory Management -->
-                    <div class="legacy-memory-settings glass-panel p-4" style="border-color: rgba(157,0,255,0.3); background: linear-gradient(135deg, rgba(157,0,255,0.04) 0%, rgba(0,0,0,0) 100%);">
+                    <div data-panel="memory" hidden class="legacy-memory-settings glass-panel p-4" style="border-color: rgba(157,0,255,0.3); background: linear-gradient(135deg, rgba(157,0,255,0.04) 0%, rgba(0,0,0,0) 100%);">
                         <h3 class="font-bold tracking-wider mb-3 flex items-center gap-2" style="color: #c084fc;">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
                             ◉ MEMORY CORE
@@ -4205,7 +4213,7 @@ const VizBlocks = (() => {
                     </div>
 
                     <!-- MCP Server Manager -->
-                    <div class="legacy-mcp-settings glass-panel p-4" style="border-color: rgba(0,255,136,0.25);">
+                    <div data-panel="connectors" hidden class="legacy-mcp-settings glass-panel p-4" style="border-color: rgba(0,255,136,0.25);">
                         <h3 class="font-bold tracking-wider mb-3 flex items-center gap-2" style="color: #00ff88;">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01"/></svg>
                             ⬡ MCP SERVERS
@@ -4218,7 +4226,7 @@ const VizBlocks = (() => {
                     </div>
 
                     <!-- Export Conversations -->
-                    <div class="legacy-export-settings glass-panel p-4" style="border-color: rgba(0,243,255,0.25);">
+                    <div data-panel="export" hidden class="legacy-export-settings glass-panel p-4" style="border-color: rgba(0,243,255,0.25);">
                         <h3 class="text-cyan-400 font-bold tracking-wider mb-3 flex items-center gap-2">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
                             ↓ EXPORT CHAT LOG
@@ -4238,7 +4246,9 @@ const VizBlocks = (() => {
                         </button>
                     </div>
                 </div>
-            </section>
+            </div>
+                </div>
+            </dialog>
         </main>
     </div>
 
@@ -4470,7 +4480,12 @@ const VizBlocks = (() => {
             history: [],
 
             navigate(section, { restore = false } = {}) {
-                if (!['comms', 'system'].includes(section)) section = 'comms';
+                if (section === 'system') {
+                    Settings.open();
+                    return;
+                }
+                Settings.close();
+                section = 'comms';
                 if (this.current === section) return;
 
                 if (!restore) this.history.push(this.current);
@@ -4519,18 +4534,9 @@ const VizBlocks = (() => {
                 });
 
                 this.current = section;
-                if (!restore) {
-                    try {
-                        localStorage.setItem('aether-active-section', section);
-                    } catch (error) {
-                        console.warn('[Router] Could not persist active section:', error);
-                    }
-                }
-
                 // Load section data
                 if (section === 'arsenal') Renderers.arsenal();
                 if (section === 'intel') Renderers.intel();
-                if (section === 'system') Renderers.system();
             },
 
             back() {
@@ -4538,6 +4544,51 @@ const VizBlocks = (() => {
                     const prev = this.history.pop();
                     this.navigate(prev);
                 }
+            }
+        };
+
+        // ============================================
+        // SETTINGS
+        // ============================================
+        const Settings = {
+            el: null,
+
+            init() {
+                this.el = document.getElementById('system');
+                document.getElementById('settings-close').addEventListener('click', () => this.close());
+                // Hand the shared popup back to <body> so it still works with settings closed.
+                this.el.addEventListener('close', () => {
+                    Modal.close();
+                    document.body.appendChild(document.getElementById('modal'));
+                });
+                // Clicks on the backdrop target the dialog itself.
+                this.el.addEventListener('click', (e) => {
+                    if (e.target === this.el) this.close();
+                });
+                this.el.querySelectorAll('[data-tab]').forEach(tab => {
+                    tab.addEventListener('click', () => this.show(tab.dataset.tab));
+                });
+            },
+
+            show(name) {
+                this.el.querySelectorAll('[data-tab]').forEach(tab => {
+                    if (tab.dataset.tab === name) tab.setAttribute('aria-current', 'page');
+                    else tab.removeAttribute('aria-current');
+                });
+                this.el.querySelectorAll('[data-panel]').forEach(panel => {
+                    panel.hidden = panel.dataset.panel !== name;
+                });
+                this.el.querySelector('.settings-content').scrollTop = 0;
+            },
+
+            open() {
+                if (this.el.open) return;
+                this.el.showModal();
+                Renderers.system();
+            },
+
+            close() {
+                if (this.el?.open) this.el.close();
             }
         };
 
@@ -10383,7 +10434,7 @@ Please provide a detailed, well-structured response that directly addresses this
 
                 toast.className = `fixed bottom-20 right-4 px-4 py-2 rounded border ${colors[type]} text-sm z-50 animate-fade-in`;
                 toast.textContent = message;
-                document.body.appendChild(toast);
+                (document.querySelector('#system[open]') || document.body).appendChild(toast);
 
                 setTimeout(() => {
                     toast.style.opacity = '0';
@@ -12286,7 +12337,7 @@ Please provide a detailed, well-structured response that directly addresses this
                             },
                             body: JSON.stringify({ content: fact, auto: true, tags: ['auto'] })
                         });
-                        if (document.getElementById('system') && !document.getElementById('system').classList.contains('hidden')) {
+                        if (document.getElementById('system')?.open) {
                             setTimeout(() => this.loadMemories(), 500);
                         }
                     } catch (e) {
@@ -12418,6 +12469,8 @@ Please provide a detailed, well-structured response that directly addresses this
                         </div>
                     </div>
                 `;
+                // An open <dialog> sits in the top layer, so this popup has to live inside it.
+                document.querySelector('#system[open]')?.appendChild(modal);
                 modal.classList.remove('hidden');
                 modal.classList.add('flex');
             },
@@ -12905,6 +12958,7 @@ Please provide a detailed, well-structured response that directly addresses this
             // Initialize components
             Loadout.load();
             Modal.init();
+            Settings.init();
             Comms.init();
             Theme.init();
 
@@ -12955,15 +13009,6 @@ Please provide a detailed, well-structured response that directly addresses this
                     Router.navigate(btn.dataset.section);
                 });
             });
-            try {
-                const savedSection = localStorage.getItem('aether-active-section');
-                if (['comms', 'system'].includes(savedSection) && savedSection !== Router.current) {
-                    Router.navigate(savedSection, { restore: true });
-                }
-            } catch (error) {
-                console.warn('[Router] Could not restore active section:', error);
-            }
-
             // Clock
             setInterval(() => {
                 document.getElementById('utc-clock').textContent =
@@ -13023,7 +13068,10 @@ Please provide a detailed, well-structured response that directly addresses this
 
             // Keyboard navigation (Escape only)
             document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') Modal.close();
+                if (e.key !== 'Escape') return;
+                // Escape should close only the popup, not the settings dialog under it.
+                if (!Modal.el.classList.contains('hidden')) e.preventDefault();
+                Modal.close();
             });
 
             // Touch swipe navigation — DISABLED (interferes with scrolling)
