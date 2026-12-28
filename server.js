@@ -26,6 +26,7 @@ const { extractMemoryFromMessage: extractMemoryPure } = require('./memory-core')
 const { runSubAgent, buildSubAgentSystemPrompt, subAgentToolList, SUBAGENT_LIMITS } = require('./subagent-core');
 const store = require('./store-core');
 const PluginsCore = require('./plugins-core');
+const ImagesCore = require('./images-core');
 
 const PORT = process.env.PORT || 3000;
 const APP_DATA_DIR = path.join(
@@ -506,6 +507,9 @@ async function executeTool(name, args, workspaceId, signal, conversationId = wor
             case 'web_fetch': {
                 return await webFetch(args.url, Number(args.max_chars) || 20000);
             }
+            case 'image_search': {
+                return await ImagesCore.imageSearch({ query: String(args.query || '').slice(0, 200), count: Math.min(8, Math.max(1, Number(args.count) || 8)) });
+            }
             case 'view_image': {
                 const file = await sandbox.readFile(args.path, { maxBytes: 25 * 1024 * 1024, workspaceId });
                 const name = path.posix.basename(args.path);
@@ -686,6 +690,7 @@ const AGENT_TOOLS = [
     { type:'function', function:{ name:'grep', description:'Search text in one workspace file or directory.', parameters:{ type:'object', properties:{ path:{type:'string'}, pattern:{type:'string'}, glob:{type:'string'}, max_matches:{type:'integer'} }, required:['pattern'] } } },
     { type:'function', function:{ name:'glob', description:'List workspace paths matching a shell-style glob.', parameters:{ type:'object', properties:{ pattern:{type:'string'}, path:{type:'string'} }, required:['pattern'] } } },
     { type:'function', function:{ name:'web_search', description:'Search the public web using Tavily when configured.', parameters:{ type:'object', properties:{ query:{type:'string'}, max_results:{type:'integer'} }, required:['query'] } } },
+    { type:'function', function:{ name:'image_search', description:'Search free-to-use images (Openverse, falling back to Wikimedia Commons). Returns up to 8 images with title, image URL, source page, creator and license, plus ready-to-use markdown. Include the images in your reply with that markdown so the user sees them, always keep the source link, and say who made each image.', parameters:{ type:'object', properties:{ query:{type:'string'}, count:{type:'integer', description:'How many images (1-8, default 8)'} }, required:['query'] } } },
     { type:'function', function:{ name:'web_fetch', description:'Fetch a vetted public HTTP(S) page. Local/private/loopback targets are blocked.', parameters:{ type:'object', properties:{ url:{type:'string'}, max_chars:{type:'integer'} }, required:['url'] } } },
     { type:'function', function:{ name:'view_image', description:'Read a workspace image and return a presentation URL for the user.', parameters:{ type:'object', properties:{ path:{type:'string'} }, required:['path'] } } },
     { type:'function', function:{ name:'screenshot_page', description:'Capture a public HTTP(S) page if Chromium is available in the guest.', parameters:{ type:'object', properties:{ url:{type:'string'}, output_path:{type:'string'} }, required:['url'] } } },
@@ -725,7 +730,7 @@ for (const tool of AGENT_TOOLS) {
 // Offline, run_command still works but gets no network.
 // With file tools off, commands still run but on a read-only filesystem.
 const FILE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'delete_file', 'present_files', 'screenshot_page']);
-const ONLINE_TOOLS = new Set(['web_search', 'web_fetch', 'screenshot_page']);
+const ONLINE_TOOLS = new Set(['web_search', 'web_fetch', 'screenshot_page', 'image_search']);
 const needsInternet = name => ONLINE_TOOLS.has(name) || String(name).startsWith('mcp_');
 
 // Plugins (bundles of skills + MCP connectors) live in the saved data layer.
