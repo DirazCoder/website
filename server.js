@@ -3266,7 +3266,6 @@ function handleMemories(req, res, sessionId) {
 
 // ─── Context Condensing ───────────────────────────────────────────────────────
 const CONDENSE_RATIO = 0.75;
-const MIN_MESSAGES_TO_CONDENSE = 10;
 const KEEP_RECENT = 8;
 const MAX_TOOL_RESULT_CHARS = 8000;
 
