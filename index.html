@@ -5700,12 +5700,20 @@ const VizBlocks = (() => {
                     file.type === 'application/x-yaml' ||
                     file.name.match(/\.(txt|rs|js|mjs|cjs|py|html|htm|css|json|md|mdx|csv|log|xml|yaml|yml|toml|ini|cfg|conf|sh|bash|zsh|fish|ps1|bat|cmd|cpp|c|h|hpp|cc|hxx|java|kt|kts|scala|go|rs|swift|rb|php|pl|lua|r|m|mm|cs|vb|fs|fsx|clj|cljs|ex|exs|erl|hrl|dart|groovy|ts|tsx|jsx|vue|svelte|sql|graphql|gql|svg|env|gitignore|dockerfile|makefile|gradle|pom|lock|sum|mod|tf|tfvars|proto|prisma|astro|mdx|ipynb|wasm|zig|nim|crystal|haskell|hs|lhs|elm|purescript|reason|ocaml|ml|mli|lisp|scm|scheme|rkt|clojure)$/i);
 
+                const isPdfOrWord = /\.(pdf|docx)$/i.test(file.name);
                 const fileObj = {
                     id: 'file-' + Date.now() + '-' + crypto.randomUUID(),
                     file: file,
-                    type: isImage ? 'image' : isText ? 'text' : 'binary',
+                    type: isImage ? 'image' : isText ? 'text' : (isPdfOrWord ? 'document' : 'binary'),
                     name: file.name
                 };
+
+                // PDF / Word: extract the real text server-side (size + magic
+                // byte checks); the extractor pushes the attachment itself.
+                if (fileObj.type === 'document') {
+                    this.extractDocument(file, fileObj);
+                    return;
+                }
 
                 // Read file content for text/image files
                 if (isImage) {
@@ -5748,6 +5756,29 @@ const VizBlocks = (() => {
                     };
                     reader.readAsArrayBuffer(file);
                 }
+            },
+
+            // PDF/Word uploads: extract the real text on the server (size and
+            // magic-byte type checked there) so the AI can read the document.
+            async extractDocument(file, fileObj) {
+                try {
+                    const response = await fetch(`/api/extract?name=${encodeURIComponent(file.name)}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/octet-stream' },
+                        body: file
+                    });
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+                    fileObj.type = 'text';
+                    fileObj.data = data.text;
+                    fileObj.name = `${file.name} (extracted ${data.pages ? data.pages + ' pages' : data.lines + ' lines'}).txt`;
+                } catch (error) {
+                    fileObj.type = 'text';
+                    fileObj.data = `[${file.name}: extraction failed — ${error.message}]`;
+                    fileObj.name = `${file.name} (extraction failed).txt`;
+                }
+                this.pendingFiles.push(fileObj);
+                this.updateFilePreview();
             },
 
             updateFilePreview() {

@@ -31,6 +31,7 @@ const WeatherCore = require('./weather-core');
 const SportsCore = require('./sports-core');
 const CardsCore = require('./cards-core');
 const DocumentsCore = require('./documents-core');
+const ExtractCore = require('./extract-core');
 const crypto = require('node:crypto');
 
 const PORT = process.env.PORT || 3000;
@@ -4838,6 +4839,41 @@ const server = http.createServer((req, res) => {
             clearTimeout(timer);
             res.writeHead(502, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: `Registry search failed: ${error.message}` }));
+        });
+        return;
+    }
+
+    if (pathname === '/api/extract' && req.method === 'POST') {
+        // PDF/Word text extraction: raw bytes in, text out. Size and real type
+        // are checked here (magic bytes), never trusting the extension alone.
+        const chunks = [];
+        let size = 0;
+        let aborted = false;
+        req.on('data', chunk => {
+            if (aborted) return;
+            size += chunk.length;
+            if (size > ExtractCore.MAX_BYTES) {
+                aborted = true;
+                res.writeHead(413, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'File too large (max 10 MB).' }));
+                req.destroy();
+                return;
+            }
+            chunks.push(chunk);
+        });
+        req.on('end', () => {
+            if (aborted) return;
+            const url = new URL(req.url, 'http://localhost');
+            const name = String(url.searchParams.get('name') || '');
+            ExtractCore.extract(Buffer.concat(chunks), name).then(result => {
+                if (result.error) {
+                    res.writeHead(422, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ error: result.error }));
+                    return;
+                }
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(result));
+            });
         });
         return;
     }
