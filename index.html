@@ -2964,9 +2964,13 @@ const VizBlocks = (() => {
         #settings-close:hover, .settings-tabs button:hover { background: #2c2c2c; }
         .settings-body { display: flex; flex: 1; min-height: 0; }
         .settings-tabs { display: flex; flex-direction: column; gap: 4px; width: 220px; padding: 12px; border-right: 1px solid #333; }
-        .settings-tabs button { background: transparent; border: 0; padding: 10px 14px; text-align: left; font-size: 14px; border-radius: 10px; white-space: nowrap; }
+        .settings-tabs button { color: inherit; background: transparent; border: 0; padding: 10px 14px; text-align: left; font-size: 14px; border-radius: 10px; white-space: nowrap; }
         .settings-tabs button[aria-current] { background: #343434; color: #fff; }
         .settings-content { flex: 1; min-width: 0; overflow-y: auto; padding: 20px clamp(16px, 3vw, 32px); }
+        .profile-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 72px; padding: 12px 0; border-bottom: 1px solid #333; font-size: 14px; }
+        #profile-name, #profile-work { width: min(100%, 280px); padding: 10px 12px; color: #eee; border: 1px solid #454545; border-radius: 10px; background: #2c2c2c; }
+        #profile-greet { width: 20px; height: 20px; accent-color: #3b82f6; }
+        #profile-avatar { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #2e9e7e; color: #fff; font-size: 20px; }
         #system [data-panel][hidden] { display: none !important; }
         @media (max-width: 640px) {
             .settings-body { flex-direction: column; }
@@ -3866,14 +3870,40 @@ const VizBlocks = (() => {
                 </div>
                 <div class="settings-body">
                 <nav class="settings-tabs" aria-label="Settings sections">
-                    <button type="button" data-tab="model" aria-current="page">Model</button>
+                    <button type="button" data-tab="profile" aria-current="page">Profile</button>
+                    <button type="button" data-tab="model">Model</button>
                     <button type="button" data-tab="instructions">Instructions</button>
                     <button type="button" data-tab="memory">Memory</button>
                     <button type="button" data-tab="connectors">Connectors</button>
                     <button type="button" data-tab="export">Export</button>
                 </nav>
                 <div class="settings-content">
-                <div class="settings-panel" data-panel="model">
+                <div class="profile-panel" data-panel="profile">
+                    <div class="profile-row">
+                        <span>Profile picture</span>
+                        <span id="profile-avatar" aria-hidden="true">?</span>
+                    </div>
+                    <label class="profile-row">What should I call you?
+                        <input type="text" id="profile-name" maxlength="80" autocomplete="nickname">
+                    </label>
+                    <label class="profile-row">Greet me by name
+                        <input type="checkbox" id="profile-greet">
+                    </label>
+                    <label class="profile-row">What best describes your work?
+                        <select id="profile-work">
+                            <option value="">Not set</option>
+                            <option>Software engineer</option>
+                            <option>Student</option>
+                            <option>Designer</option>
+                            <option>Writer</option>
+                            <option>Researcher</option>
+                            <option>Product manager</option>
+                            <option>Marketing</option>
+                            <option>Other</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="settings-panel" data-panel="model" hidden>
                     <div class="glass-panel">
                         <label for="model-selector" class="mb-2 block text-sm font-medium">AI model</label>
                         <select id="model-selector" aria-describedby="model-info-badge">
@@ -4589,6 +4619,55 @@ const VizBlocks = (() => {
 
             close() {
                 if (this.el?.open) this.el.close();
+            }
+        };
+
+        // ============================================
+        // PROFILE (stored in this browser only)
+        // ============================================
+        const Profile = {
+            data: { name: '', work: '', greet: true },
+
+            init() {
+                try {
+                    Object.assign(this.data, JSON.parse(localStorage.getItem('aether-profile') || '{}'));
+                } catch (error) {
+                    console.warn('[Profile] Could not load profile:', error);
+                }
+                const name = document.getElementById('profile-name');
+                const work = document.getElementById('profile-work');
+                const greet = document.getElementById('profile-greet');
+                name.value = this.data.name;
+                work.value = this.data.work;
+                greet.checked = this.data.greet;
+                const save = () => {
+                    this.data = { name: name.value.trim(), work: work.value, greet: greet.checked };
+                    try {
+                        localStorage.setItem('aether-profile', JSON.stringify(this.data));
+                    } catch (error) {
+                        console.warn('[Profile] Could not save profile:', error);
+                    }
+                    this.render();
+                };
+                name.addEventListener('input', save);
+                work.addEventListener('change', save);
+                greet.addEventListener('change', save);
+                this.render();
+            },
+
+            fields() {
+                return { user_name: this.data.name || undefined, user_work: this.data.work || undefined };
+            },
+
+            render() {
+                // Array.from keeps an emoji initial in one piece.
+                document.getElementById('profile-avatar').textContent = (Array.from(this.data.name)[0] || '?').toUpperCase();
+                const line = document.querySelector('#welcome-message .message-content, #welcome-message .font-mono');
+                if (!line) return;
+                line.dataset.original ??= line.textContent.trim();
+                line.textContent = this.data.greet && this.data.name
+                    ? `Hey ${this.data.name}, what can I help you with?`
+                    : line.dataset.original;
             }
         };
 
@@ -7003,6 +7082,7 @@ const VizBlocks = (() => {
                     </div>
                 `;
                 chat.appendChild(div);
+                Profile.render();
                 if (!Comms._userScrolledUp) { const _cs=document.getElementById('chat-history'); if(_cs){Comms._programmaticScroll=true;_cs.scrollTop=_cs.scrollHeight;requestAnimationFrame(()=>{Comms._programmaticScroll=false;});} }
             },
 
@@ -9163,7 +9243,7 @@ const VizBlocks = (() => {
                                 web_search: this.webSearchEnabled,
                                 model: this.selectedModel,
                                 temperature: (typeof TemperatureSlider !== 'undefined' ? TemperatureSlider.getValue() : undefined),
-                                enable_charts: (typeof VizBlocks !== 'undefined' ? VizBlocks.enabled : true), custom_prompt: this.customPrompt || undefined
+                                enable_charts: (typeof VizBlocks !== 'undefined' ? VizBlocks.enabled : true), ...Profile.fields(), custom_prompt: this.customPrompt || undefined
                             })
                         });
 
@@ -9563,7 +9643,7 @@ const VizBlocks = (() => {
                                 web_search: this.webSearchEnabled,
                                 model: this.selectedModel,
                                 temperature: (typeof TemperatureSlider !== 'undefined' ? TemperatureSlider.getValue() : undefined),
-                                enable_charts: (typeof VizBlocks !== 'undefined' ? VizBlocks.enabled : true), custom_prompt: this.customPrompt || undefined
+                                enable_charts: (typeof VizBlocks !== 'undefined' ? VizBlocks.enabled : true), ...Profile.fields(), custom_prompt: this.customPrompt || undefined
                             })
                         });
 
@@ -9684,7 +9764,7 @@ const VizBlocks = (() => {
                                 session_id: this.sessionId,
                                 model: this.selectedModel,
                                 temperature: (typeof TemperatureSlider !== 'undefined' ? TemperatureSlider.getValue() : undefined),
-                                enable_charts: (typeof VizBlocks !== 'undefined' ? VizBlocks.enabled : true), custom_prompt: this.customPrompt || ''
+                                enable_charts: (typeof VizBlocks !== 'undefined' ? VizBlocks.enabled : true), ...Profile.fields(), custom_prompt: this.customPrompt || ''
                             })
                         });
                         if (this._responseToken !== responseToken) return;
@@ -10539,7 +10619,7 @@ Please provide a detailed, well-structured response that directly addresses this
                         workspace_attachment_reconcile: workspaceAttachmentReconcile || undefined,
                         model: this.selectedModel,
                         temperature: (typeof TemperatureSlider !== 'undefined' ? TemperatureSlider.getValue() : undefined),
-                        enable_charts: (typeof VizBlocks !== 'undefined' ? VizBlocks.enabled : true), custom_prompt: this.customPrompt || undefined,
+                        enable_charts: (typeof VizBlocks !== 'undefined' ? VizBlocks.enabled : true), ...Profile.fields(), custom_prompt: this.customPrompt || undefined,
                         session_id: this.sessionId || 'default',
                         thinking_enabled: this.thinkingEnabled !== false
                     }) } : {})
@@ -12988,6 +13068,7 @@ Please provide a detailed, well-structured response that directly addresses this
             Loadout.load();
             Modal.init();
             Settings.init();
+            Profile.init();
             Comms.init();
             Theme.init();
 
