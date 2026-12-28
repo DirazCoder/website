@@ -14,7 +14,7 @@ Skipped/blocked items record the reason here.
 | 7 | Your library | done | `library.js`/`library.css`: dialog with Recents / Artifacts / Chats tabs, text search, type filter (artifacts), active/archived filter (chats+recents), New chat button, loading/error/empty states per tab. Archive/unarchive + delete (confirm) on chats; archived chats leave Recents. Sidebar "Your library" link registered. All rows text-only rendering. Browser-verified on desktop + screenshots; tests in `tests/library.test.js` (6). |
 | 8 | Projects | done | `projects.js`/`projects.css` + `/api/store/projects` routes: create, search, rename, delete (chats kept, unlinked); per-project detail shows chats, files (artifacts of its chats) and custom instructions (saved via PUT). Add a chat from the project screen or via the chat "..." menu picker; links save through ServerStore.saveChatNow (immediate flush, no debounce race). Sidebar "Projects" link; search palette opens projects. Browser-verified end to end (create -> instructions -> rename -> add chat via menu picker -> delete). Tests: `tests/projects.test.js` (server CRUD + linking, client linkChat). |
 | 9 | "+" menu in message box | done | `plusmenu.js`: the Attach button is now a "+" button opening a flat dropdown with only working entries — Upload files (Ctrl+U, existing file input), Your artifacts (opens the artifact panel when the chat has one), Add to project (picker), Web search on/off (drives the existing composer toggle). Take a screenshot / Design system / Plugins register when built (items 11-13). Menu opens upward from the composer, Escape/outside-click closes, entries are text-only. Browser-verified; tests: `tests/plusmenu.test.js`. |
-| 10 | Upload window | | |
+| 10 | Upload window | done | `upload.js`/`upload.css`: opened from the "+" menu's Upload files entry (and Ctrl+U). Drag and drop (max 10 files, same queueFile path as the picker), Choose files (existing input), and Earlier artifacts — this chat's artifacts listed with type badges; clicking one converts it to a File (html/md/code/text or data-URL image) and attaches it. Escape/outside closes. Browser-verified: drop queues the file, artifact attach queues \"Planting calendar.html\". Tests: `tests/upload.test.js`. |
 | 11 | Screenshot capture | | |
 | 12 | Design systems | | |
 | 13 | Plugins | | |
@@ -42,7 +42,7 @@ Skipped/blocked items record the reason here.
 |---|------|---------------|
 | 8 | Projects | BUILT (removed from skipped list) |
 | 9 | "+" menu | BUILT (removed from skipped list) |
-| 10 | Upload window | Not reached; drag-and-drop and paste onto the chat still work from the existing composer. |
+| 10 | Upload window | BUILT (removed from skipped list) |
 | 11 | Screenshot (getDisplayMedia) | Not reached; needs localhost/HTTPS which the dev environment cannot demonstrate. |
 | 12 | Design systems | Not reached. |
 | 13 | Plugins | Not reached; MCP connector storage (sqlite) already migrated in item 4. |

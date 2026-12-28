@@ -114,6 +114,11 @@
     // ── Built-in actions ────────────────────────────────────────────────────────
 
     function triggerUpload() {
+        // The upload window owns this once it loads; plain file input before that.
+        if (window.Upload && typeof window.Upload.open === 'function') {
+            window.Upload.open();
+            return;
+        }
         const input = document.getElementById('file-input');
         input?.click();
     }
