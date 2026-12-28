@@ -120,23 +120,34 @@
         resizer.title = 'Drag to resize';
         let dragStartX = 0;
         let dragStartW = 0;
+        let resizing = false;
+
+        const endResize = event => {
+            if (!resizing) return;
+            resizing = false;
+            if (event && typeof event.pointerId === 'number') {
+                try { resizer.releasePointerCapture(event.pointerId); } catch { /* already released */ }
+            }
+            document.body.classList.remove('ws-resizing');
+            localStorage.setItem('workspace-width', String(Math.round(panelEl.getBoundingClientRect().width)));
+        };
+
         resizer.addEventListener('pointerdown', event => {
             event.preventDefault();
+            resizing = true;
             try { resizer.setPointerCapture(event.pointerId); } catch { /* synthetic events */ }
             dragStartX = event.clientX;
             dragStartW = panelEl.getBoundingClientRect().width;
             document.body.classList.add('ws-resizing');
         });
         resizer.addEventListener('pointermove', event => {
-            if (!resizer.hasPointerCapture(event.pointerId)) return;
+            if (!resizing) return;
             const delta = dragStartX - event.clientX;
             applyWidth(dragStartW + delta);
         });
-        resizer.addEventListener('pointerup', event => {
-            try { resizer.releasePointerCapture(event.pointerId); } catch { /* already released */ }
-            document.body.classList.remove('ws-resizing');
-            localStorage.setItem('workspace-width', String(Math.round(panelEl.getBoundingClientRect().width)));
-        });
+        resizer.addEventListener('pointerup', endResize);
+        resizer.addEventListener('pointercancel', endResize);
+        resizer.addEventListener('lostpointercapture', endResize);
 
         const bar = document.createElement('div');
         bar.className = 'workspace-bar';
@@ -168,6 +179,20 @@
 
         panelEl.append(resizer, bar, bodyEl, historyPop);
         document.body.appendChild(panelEl);
+
+        const appEl = document.getElementById('app');
+        if (appEl) {
+            const appObserver = new MutationObserver(syncPanelTop);
+            appObserver.observe(appEl, { attributes: true, attributeFilter: ['class'] });
+        }
+        const headerEl = document.querySelector('#app > header');
+        if (headerEl && typeof ResizeObserver !== 'undefined') {
+            const headerObserver = new ResizeObserver(() => {
+                requestAnimationFrame(syncPanelTop);
+            });
+            headerObserver.observe(headerEl);
+        }
+
         applyWidth(panelWidth);
         syncNarrow();
 
@@ -177,19 +202,28 @@
         }, true);
         document.addEventListener('keydown', event => {
             if (event.key !== 'Escape') return;
+            if (!historyPop.hidden) { historyPop.hidden = true; return; }
             if (fullscreen) { toggleFullscreen(); return; }
             if (narrow || window.innerWidth < NARROW) { if (state.open) close(); }
         });
     }
 
     function applyWidth(width) {
-        // In narrow mode the panel is full-width; never let that clamp stick.
         if (window.innerWidth < NARROW) return;
-        const max = Math.min(window.innerWidth * 0.8, 1400);
+        const max = Math.min(window.innerWidth * 0.6, 1200);
         const min = 380;
         panelWidth = Math.max(min, Math.min(max, width));
         panelEl.style.width = `${Math.round(panelWidth)}px`;
         document.documentElement.style.setProperty('--workspace-w', `${Math.round(panelWidth)}px`);
+    }
+
+    function syncPanelTop() {
+        if (!panelEl || fullscreen || narrow) return;
+        const header = document.querySelector('#app > header');
+        const top = header && getComputedStyle(header).display !== 'none'
+            ? Math.max(0, header.getBoundingClientRect().bottom)
+            : 0;
+        panelEl.style.top = `${Math.round(top)}px`;
     }
 
     function syncNarrow() {
@@ -197,12 +231,15 @@
         document.body.classList.toggle('workspace-fullscreen', fullscreen);
         document.body.classList.toggle('workspace-narrow', narrow && !fullscreen);
         if (!narrow) applyWidth(panelWidth);
+        else if (panelEl) panelEl.style.top = '0px';
+        syncPanelTop();
     }
 
     function toggleFullscreen() {
         fullscreen = !fullscreen;
         document.body.classList.toggle('workspace-fullscreen', fullscreen);
         document.body.classList.toggle('workspace-narrow', narrow && !fullscreen);
+        syncPanelTop();
         const button = panelEl.querySelector('.ws-icon-btn[aria-label="Full screen"], .ws-icon-btn[aria-label="Exit full screen"]');
         if (button) {
             button.setAttribute('aria-label', fullscreen ? 'Exit full screen' : 'Full screen');
@@ -222,6 +259,7 @@
 
     function close() {
         if (!panelEl) return;
+        if (historyPop) historyPop.hidden = true;
         panelEl.hidden = true;
         state.open = false;
         document.body.classList.remove('workspace-open', 'workspace-fullscreen', 'workspace-narrow');
@@ -279,6 +317,8 @@
             const choice = window.confirm(`"${tab.file.title}" has unsaved changes. Close anyway and lose them?`);
             if (!choice) return;
         }
+        clearTimeout(tab.saveTimer);
+        if (historyPop) historyPop.hidden = true;
         try { tab.editor?.destroy?.(); } catch { /* best effort */ }
         tab.container.remove();
         tabs.delete(id);
@@ -293,6 +333,7 @@
 
     async function activate(id) {
         if (activeId === id) return;
+        if (historyPop) historyPop.hidden = true;
         activeId = id;
         renderTabs();
         renderActive();
@@ -320,7 +361,6 @@
         if (tab.saving) return setStatus('Saving…');
         if (tab.dirty) return setStatus('Unsaved changes', 'warn');
         if (tab.conflict) return setStatus('Conflict — reload needed', 'error');
-        if (tab.file.version > 1) return setStatus(`Saved · v${tab.file.version}`);
         setStatus('Saved');
     }
 
@@ -373,10 +413,8 @@
     }
 
     async function instantiateEditor(tab) {
-        // Never double-mount: two roots in one container orphan the first
-        // editor (its refs die and its renders crash).
         if (tab.editor || tab.instantiating) return tab.instantiating;
-        const run = (async () => {
+        const run = Promise.resolve().then(async () => {
             const type = tab.file.type;
             const container = tab.container;
             if (!editors.has(type)) {
@@ -404,7 +442,7 @@
             } finally {
                 tab.instantiating = null;
             }
-        })();
+        });
         tab.instantiating = run;
         return run;
     }
@@ -457,8 +495,6 @@
     }
 
     // ── Autosave ────────────────────────────────────────────────────────────
-    // Only runs from a successful load: a failed load never creates an editor,
-    // so nothing dirty exists to save over good data.
 
     function scheduleSave(tab) {
         clearTimeout(tab.saveTimer);
@@ -537,6 +573,7 @@
 
     async function reloadTab(tab) {
         try {
+            if (tab.instantiating) await tab.instantiating;
             const data = await api('GET', `/api/files/${encodeURIComponent(tab.id)}`);
             tab.file = data.file;
             tab.conflict = false;
@@ -555,10 +592,9 @@
         tabStatus(tab);
     }
 
-    // Rename from the tab: double-click the label.
     function renameTab(id) {
         const tab = tabOf(id);
-        if (!tab) return;
+        if (!tab || tab.loading || tab.loadFailed || !tab.file) return;
         const input = window.prompt?.('Rename file', tab.file.title);
         if (input === null) return;
         const title = input.trim().slice(0, 200);
@@ -572,6 +608,29 @@
     }
 
     // ── Version history ─────────────────────────────────────────────────────
+
+    function positionHistoryPopover() {
+        if (!panelEl || historyPop.hidden) return;
+        const panelRect = panelEl.getBoundingClientRect();
+        const barBottom = panelEl.querySelector('.workspace-bar')?.getBoundingClientRect().bottom
+            ?? panelRect.top + 46;
+        const editorToolsBottom = bodyEl?.querySelector('.board-tools')?.getBoundingClientRect().bottom ?? 0;
+        const preferredTop = Math.max(barBottom, editorToolsBottom) + 8;
+        const availableBelow = window.innerHeight - preferredTop - 12;
+        const maxHeight = Math.min(360, Math.max(120, availableBelow));
+        const top = availableBelow >= 160
+            ? preferredTop
+            : Math.max(panelRect.top + 8, window.innerHeight - maxHeight - 12);
+        historyPop.style.top = `${Math.round(top - panelRect.top)}px`;
+        historyPop.style.maxHeight = `${Math.max(120, Math.min(360, window.innerHeight - top - 12))}px`;
+    }
+
+    function historySourceLabel(source) {
+        if (source === 'ai') return 'AI edit';
+        if (source === 'user') return 'Manual edit';
+        if (source === 'restore') return 'Restored edit';
+        return 'Saved change';
+    }
 
     async function toggleHistory() {
         if (!historyPop.hidden) { historyPop.hidden = true; return; }
@@ -587,6 +646,7 @@
         list.textContent = 'Loading…';
         historyPop.appendChild(list);
         historyPop.hidden = false;
+        positionHistoryPopover();
         try {
             const data = await api('GET', `/api/files/${encodeURIComponent(tab.id)}/versions`);
             list.replaceChildren();
@@ -596,10 +656,11 @@
                 const main = document.createElement('div');
                 main.className = 'ws-history-main';
                 const title = document.createElement('span');
-                title.textContent = `v${version.version} · ${version.source}`;
+                title.textContent = historySourceLabel(version.source);
                 const date = document.createElement('span');
                 date.className = 'ws-history-date';
-                date.textContent = new Date(version.created_at).toLocaleString();
+                const savedAt = new Date(version.created_at).toLocaleString();
+                date.textContent = savedAt;
                 main.append(title, date);
                 if (version.note) {
                     const note = document.createElement('div');
@@ -608,12 +669,12 @@
                     main.appendChild(note);
                 }
                 if (version.version !== tab.file.version) {
-                    const restore = mkButton('Restore', `Restore version ${version.version}`, async () => {
+                    const restore = mkButton('Restore', `Restore saved point from ${savedAt}`, async () => {
                         try {
-                            const data2 = await api('POST', `/api/files/${encodeURIComponent(tab.id)}/versions/${version.version}/restore`);
+                            await api('POST', `/api/files/${encodeURIComponent(tab.id)}/versions/${version.version}/restore`);
                             await reloadTab(tab);
                             historyPop.hidden = true;
-                            getComms()?.showToast?.(`Restored version ${version.version} as v${data2.file.version}.`);
+                            getComms()?.showToast?.(`Restored saved point from ${savedAt}.`);
                         } catch (error) {
                             getComms()?.showToast?.(error.message, 'error');
                         }
@@ -627,16 +688,13 @@
                 }
                 list.appendChild(row);
             }
+            positionHistoryPopover();
         } catch (error) {
             list.textContent = error.message;
         }
     }
 
     // ── AI edits from the chat ──────────────────────────────────────────────
-    // The SSE hook remembers lib_edit_file args (the ops) at tool_call time,
-    // then calls handleToolResult with the tool result. Refreshes an open
-    // editor (re-applying ops on top of unsaved local changes, never
-    // clobbering them), updates the library if open, and adds a file card.
 
     const pendingToolCalls = new Map();   // call id -> { tool, args }
 
@@ -664,15 +722,14 @@
             offerWalkthrough(file.id, anchors);
         }
         window.Library?.refreshFiles?.();
-        if (messageDiv) appendFileCard(messageDiv, file, created, tool, result);
+        if (created) void openFile(file.id);
+        if (messageDiv) {
+            appendFileCard(messageDiv, file, created, result);
+        }
     }
 
     async function syncOpenTab(tab, { version, anchors, ops }) {
-        if (tab.conflict) return;                       // banner already shown
-        // When we have both an editor and the ops, re-apply the ops on top of
-        // the live local state. This is identical to the server's own result
-        // when the tab is clean, and preserves anything unsaved (or not yet
-        // flagged dirty — editor change events can lag by a tick).
+        if (tab.conflict) return;
         if (tab.editor && ops && window.FilesCore) {
             try {
                 const local = tab.editor.getContent();
@@ -690,15 +747,12 @@
                 return;
             }
         }
-        // No editor (read-only projection) or no ops to merge: reload.
         await reloadTab(tab);
         const fresh = tabOf(tab.id);
         if (fresh?.editor && anchors?.length) fresh.editor.highlight(anchors);
     }
 
     // ── Optional AI-edit walkthrough ────────────────────────────────────────
-    // Dismissible steps through what the AI changed. Pure UI state: nothing
-    // is written into the file content.
 
     let walkthrough = null;
 
@@ -763,28 +817,35 @@
         return node;
     }
 
-    function appendFileCard(messageDiv, file, created, tool, result) {
+    function appendFileCard(messageDiv, file, created, result = {}) {
         const meta = TYPE_META[file.type] || TYPE_META.doc;
-        const content = messageDiv.querySelector('.message-content') || messageDiv;
+        const content = messageDiv.querySelector('.message-content');
+        let cards = messageDiv.querySelector('.ws-file-cards');
+        if (!cards) {
+            cards = document.createElement('div');
+            cards.className = 'ws-file-cards';
+            if (content?.parentElement) content.parentElement.insertBefore(cards, content.nextSibling);
+            else messageDiv.appendChild(cards);
+        }
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'ws-file-card' + (created ? ' created' : ' updated');
+        card.dataset.fileId = file.id;
         const icon = svgIcon(meta.icon, 16);
         const text = document.createElement('span');
         text.className = 'ws-file-card-text';
         const verb = created ? 'Created' : 'Updated';
         text.textContent = `${verb} ${meta.label.toLowerCase()}: ${file.title}`;
-        const version = document.createElement('span');
-        version.className = 'ws-file-card-version';
-        version.textContent = `v${file.version}`;
         const openLabel = document.createElement('span');
         openLabel.className = 'ws-file-card-open';
         openLabel.textContent = created ? 'Open' : 'Show';
-        card.append(icon, text, version, openLabel);
+        card.append(icon, text, openLabel);
         card.addEventListener('click', () => {
             openFile(file.id, { highlight: created ? null : (Array.isArray(result.anchors) ? result.anchors : null) });
         });
-        content.appendChild(card);
+        const existing = [...cards.querySelectorAll('.ws-file-card')].find(item => item.dataset.fileId === file.id);
+        if (existing) existing.replaceWith(card);
+        else cards.appendChild(card);
     }
 
     // ── Read-only projection fallback (no editor bundle yet) ────────────────
@@ -817,7 +878,6 @@
     function registerEditor(type, factory) {
         if (!TYPE_META[type]) throw new Error(`Unknown file type: ${type}`);
         editors.set(type, factory);
-        // Instantiate for any tab that fell back to a projection.
         for (const tab of tabs.values()) {
             if (tab.file?.type === type && !tab.editor && !tab.loadFailed) {
                 tab.container.replaceChildren();
@@ -835,13 +895,21 @@
         isOpen: () => state.open,
         registerEditor,
         handleToolResult,
+        renderFileCard(messageDiv, record) {
+            if (!record?.fileId) return;
+            appendFileCard(messageDiv, {
+                id: record.fileId,
+                type: record.type,
+                title: record.title,
+                version: record.version
+            }, record.created);
+        },
         rememberToolCall,
         get activeFileId() { return activeId; },
         _tabs: tabs,
         _state: state
     };
 
-    // Tab label double-click renames.
     document.addEventListener('DOMContentLoaded', () => {
         document.body.addEventListener('dblclick', event => {
             const tab = event.target.closest?.('.workspace-tab');
@@ -852,5 +920,6 @@
     window.addEventListener('resize', () => {
         if (!panelEl || !state.open) return;
         syncNarrow();
+        positionHistoryPopover();
     });
 })();

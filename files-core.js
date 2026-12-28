@@ -676,42 +676,86 @@
 
         board: {
             add_element(content, op) {
-                if (String(op.kind || op.type) === 'sticky') {
+                const kind = String(op.kind || op.type);
+                const isSticky = kind === 'sticky';
+                const shape = buildBoardElement(isSticky ? { ...op, kind: 'rectangle' } : op);
+                if (isSticky) {
                     // Excalidraw 0.18 has no native sticky: a tinted rounded
                     // rectangle with bound text reads the same on the board.
-                    const rect = buildBoardElement({ ...op, kind: 'rectangle' });
-                    rect.backgroundColor = STICKY_COLORS.includes(op.color) ? op.color : STICKY_COLORS[0];
-                    rect.fillStyle = 'solid';
-                    rect.roundness = { type: 3 };
-                    const text = buildBoardElement({
-                        ...op, kind: 'text', x: rect.x + 10, y: rect.y + Math.round(rect.height / 2 - 14),
-                        w: Math.max(60, rect.width - 20), h: 28
-                    });
-                    text.containerId = rect.id;
-                    text.width = Math.max(60, rect.width - 20);
-                    text.height = 28;
-                    text.textAlign = 'center';
-                    text.verticalAlign = 'top';
-                    rect.boundElements = [{ id: text.id, type: 'text' }];
-                    content.elements.push(rect, text);
-                } else {
-                    content.elements.push(buildBoardElement(op));
+                    shape.width = Math.max(100, shape.width);
+                    shape.height = Math.max(70, shape.height);
+                    shape.backgroundColor = STICKY_COLORS.includes(op.color) ? op.color : STICKY_COLORS[0];
+                    shape.fillStyle = 'solid';
+                    shape.roundness = { type: 3 };
                 }
+                const hasLabel = isSticky || ['rectangle', 'ellipse', 'diamond'].includes(shape.type)
+                    && String(op.text ?? '').trim().length > 0;
+                if (!hasLabel) {
+                    content.elements.push(shape);
+                    return true;
+                }
+                const inset = 12;
+                const text = buildBoardElement({
+                    ...op,
+                    kind: 'text',
+                    x: shape.x + inset,
+                    y: shape.y + inset,
+                    w: Math.max(20, shape.width - inset * 2),
+                    h: Math.max(20, shape.height - inset * 2),
+                    fontSize: Number(op.fontSize) || (isSticky ? 16 : 18)
+                });
+                text.containerId = shape.id;
+                text.width = Math.max(20, shape.width - inset * 2);
+                text.height = Math.max(20, shape.height - inset * 2);
+                text.textAlign = 'center';
+                text.verticalAlign = 'middle';
+                text.autoResize = false;
+                shape.boundElements = [{ id: text.id, type: 'text' }];
+                content.elements.push(shape, text);
                 return true;
             },
             update_element(content, op) {
                 const element = content.elements.find(el => el.id === op.id);
                 if (!element) return null;
-                for (const key of ['x', 'y', 'width', 'height', 'text', 'strokeColor', 'backgroundColor', 'fontSize']) {
+                const label = content.elements.find(el => el.type === 'text' && el.containerId === element.id);
+                for (const key of ['x', 'y', 'width', 'height', 'strokeColor', 'backgroundColor', 'fontSize']) {
                     if (op[key] !== undefined) element[key] = typeof element[key] === 'number' ? Number(op[key]) : String(op[key]).slice(0, 4000);
+                }
+                if (op.text !== undefined) {
+                    const text = String(op.text).slice(0, 4000);
+                    if (label) {
+                        label.text = text;
+                        label.originalText = text;
+                    } else {
+                        element.text = text;
+                    }
+                }
+                if (label) {
+                    const inset = 12;
+                    label.x = element.x + inset;
+                    label.y = element.y + inset;
+                    label.width = Math.max(20, element.width - inset * 2);
+                    label.height = Math.max(20, element.height - inset * 2);
+                    label.baseline = label.y + Math.round(label.fontSize || 18);
+                    if (op.fontSize !== undefined) label.fontSize = Number(op.fontSize) || label.fontSize;
                 }
                 if (Array.isArray(op.points)) element.points = op.points;
                 return true;
             },
             delete_element(content, op) {
-                const at = content.elements.findIndex(el => el.id === op.id);
-                if (at < 0) return null;
-                content.elements.splice(at, 1);
+                const element = content.elements.find(el => el.id === op.id);
+                if (!element) return null;
+                const removeIds = new Set([element.id]);
+                for (const bound of element.boundElements || []) {
+                    if (bound.type === 'text') removeIds.add(bound.id);
+                }
+                if (element.containerId) {
+                    const container = content.elements.find(el => el.id === element.containerId);
+                    if (container?.boundElements) {
+                        container.boundElements = container.boundElements.filter(bound => bound.id !== element.id);
+                    }
+                }
+                content.elements = content.elements.filter(el => !removeIds.has(el.id));
                 return true;
             },
             clear(content) {
@@ -869,6 +913,9 @@
                     const id = block.attrs?.blockId || 'no-id';
                     const text = docBlockText(block);
                     lines.push(`${id} | ${block.type} | ${text.slice(0, 400)}`);
+                }
+                for (const comment of content.comments || []) {
+                    lines.push(`comment ${comment.id} | ${comment.resolved ? 'resolved' : 'open'} | block=${comment.blockId || 'none'} | ${JSON.stringify(comment.text)}`);
                 }
                 return { text: lines.join('\n'), unit: 'lines' };
             }

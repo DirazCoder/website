@@ -22,26 +22,31 @@ function el(tag, options = {}, children = []) {
     if (options.text !== undefined) node.textContent = options.text;
     if (options.title) node.title = options.title;
     for (const child of children) node.appendChild(child);
-    if (typeof options.onClick === 'function') node.addEventListener('click', event => { event.preventDefault(); options.onClick(); });
+    if (typeof options.onClick === 'function') {
+        node.addEventListener('click', event => {
+            event.preventDefault();
+            options.onClick();
+        });
+    }
     return node;
 }
 
 // Storage model ⇄ FortuneSheet live model. Storage keeps sparse celldata.
 function toStorageSheets(liveSheets, api) {
-    return (Array.isArray(liveSheets) ? liveSheets : []).map(sheet => {
+    return (Array.isArray(liveSheets) ? liveSheets : []).map((sheet, index) => {
         let celldata = Array.isArray(sheet.celldata) ? sheet.celldata : [];
         if (api && api.dataToCelldata && Array.isArray(sheet.data) && sheet.data.length) {
             try {
-                const converted = api.dataToCelldata(sheet.data, sheet.row || 100, sheet.column || 26);
-                if (Array.isArray(converted) && converted.length >= celldata.length) celldata = converted;
+                const converted = api.dataToCelldata(sheet.data, sheet.row || 60, sheet.column || 26);
+                if (Array.isArray(converted)) celldata = converted;
             } catch { /* fall back to celldata */ }
         }
         const out = {
             name: sheet.name,
             celldata: celldata.filter(cell => cell && cell.v !== undefined && cell.v !== null),
             config: sheet.config && typeof sheet.config === 'object' ? sheet.config : {},
-            order: Number(sheet.order) || 0,
-            status: Number(sheet.status) || 1
+            order: Number.isFinite(Number(sheet.order)) ? Number(sheet.order) : index,
+            status: Number(sheet.status) === 1 ? 1 : 0
         };
         if (sheet.frozen) out.frozen = sheet.frozen;
         if (sheet.zoomRatio !== undefined) out.zoomRatio = sheet.zoomRatio;
@@ -50,24 +55,56 @@ function toStorageSheets(liveSheets, api) {
 }
 
 function storageToLive(sheets, activeName) {
-    return (Array.isArray(sheets) ? sheets : []).map((sheet, index) => ({
-        name: sheet.name,
-        celldata: Array.isArray(sheet.celldata) ? sheet.celldata : [],
-        config: sheet.config || {},
-        order: Number(sheet.order ?? index),
-        status: sheet.name === activeName || (!activeName && index === 0) ? 1 : 0,
-        frozen: sheet.frozen,
-        zoomRatio: sheet.zoomRatio
-    }));
+    return (Array.isArray(sheets) ? sheets : []).map((sheet, index) => {
+        const celldata = Array.isArray(sheet.celldata) ? sheet.celldata : [];
+        const config = sheet.config && typeof sheet.config === 'object' ? { ...sheet.config } : {};
+        const columnlen = config.columnlen && typeof config.columnlen === 'object'
+            ? { ...config.columnlen }
+            : {};
+        const explicitlySizedColumns = new Set(Object.keys(columnlen));
+
+        for (const cell of celldata) {
+            const column = Number(cell?.c);
+            const key = String(column);
+            if (!Number.isInteger(column) || column < 0 || explicitlySizedColumns.has(key)) continue;
+            const value = cell?.v && typeof cell.v === 'object'
+                ? (cell.v.m ?? cell.v.v)
+                : cell?.v;
+            if ((typeof value !== 'string' && typeof value !== 'number') || value === '') continue;
+            const width = Math.min(280, Math.max(88, Math.ceil(String(value).length * 7.2 + 28)));
+            columnlen[key] = Math.max(columnlen[key] || 88, width);
+        }
+        if (Object.keys(columnlen).length) config.columnlen = columnlen;
+
+        return {
+            name: sheet.name,
+            celldata: celldata.map(cell => ({
+                ...cell,
+                v: cell?.v && typeof cell.v === 'object' ? { ...cell.v } : cell?.v
+            })),
+            config,
+            order: Number.isFinite(Number(sheet.order)) ? Number(sheet.order) : index,
+            status: sheet.name === activeName || (!activeName && index === 0) ? 1 : 0,
+            row: Number.isInteger(sheet.row) && sheet.row > 0 ? sheet.row : 60,
+            column: Number.isInteger(sheet.column) && sheet.column > 0 ? sheet.column : 26,
+            luckysheet_select_save: [{ row: [0, 0], column: [0, 0], row_focus: 0, column_focus: 0 }],
+            luckysheet_selection_range: [{ row: [0, 0], column: [0, 0] }],
+            frozen: sheet.frozen,
+            zoomRatio: sheet.zoomRatio
+        };
+    });
 }
 
-// Light tint on formula cells that have no explicit background: input cells
-// look different from calculated ones.
+// Formula cells are tinted to distinguish calculated values from inputs.
 function tintFormulas(sheets) {
     for (const sheet of sheets) {
         for (const cell of Array.isArray(sheet.celldata) ? sheet.celldata : []) {
-            const v = cell?.v;
-            if (v && typeof v === 'object' && v.f && !v.bg) v.bg = FORMULA_TINT;
+            const value = cell?.v;
+            const isDarkModeTint = typeof value?.bg === 'string'
+                && value.bg.replace(/\s/g, '').toLowerCase() === '#1e3a5f';
+            if (value && typeof value === 'object' && value.f && (!value.bg || isDarkModeTint)) {
+                value.bg = FORMULA_TINT;
+            }
         }
     }
     return sheets;
@@ -75,14 +112,15 @@ function tintFormulas(sheets) {
 
 // ── React app ───────────────────────────────────────────────────────────────
 
-function SheetApp({ initial, initialActive, host, fileId, version }) {
+function SheetApp({ initial, initialActive, host, version }) {
     const [sheets, setSheets] = useState(() => tintFormulas(storageToLive(initial, initialActive)));
     const [remountKey, setRemountKey] = useState(0);
     const [aiUndoAvailable, setAiUndoAvailable] = useState(() => host.hasAiUndo());
     const ref = useRef(null);
     const latestRef = useRef(sheets);
+    const readyForChanges = useRef(null);
+    const pendingUserChange = useRef(false);
     latestRef.current = sheets;
-    const fileInput = useRef(null);
 
     const notifyChanged = () => {
         host.markDirty();
@@ -99,24 +137,43 @@ function SheetApp({ initial, initialActive, host, fileId, version }) {
     // (its forceCalculation setting is unused); run the calc engine once
     // mounted and again after imports / AI-edit remounts.
     useEffect(() => {
+        let cancelled = false;
+        readyForChanges.current = null;
         const timer = setTimeout(() => {
             try { ref.current?.calculateFormula?.(); } catch { /* best effort */ }
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    if (!cancelled) {
+                        readyForChanges.current = version;
+                        if (pendingUserChange.current && host.hasUserInteracted()) {
+                            pendingUserChange.current = false;
+                            notifyChanged();
+                        }
+                    }
+                });
+            });
         }, 120);
-        return () => clearTimeout(timer);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
     }, [remountKey, version]);
 
     const handleChange = (data) => {
         if (!Array.isArray(data)) return;
         setSheets(data);
-        notifyChanged();
+        if (!host.hasUserInteracted()) return;
+        if (readyForChanges.current === version) notifyChanged();
+        else pendingUserChange.current = true;
     };
 
     const importFile = (file) => {
         if (!file) return;
+        pendingUserChange.current = false;
+        host.resetUserInteraction();
         transformExcelToFortune(file, setSheets, setRemountKey, ref)
             .then(() => {
                 host.toast(`Imported ${file.name}`);
-                // transformExcelToFortune replaces the sheets; notify + let onChange/save run
                 setTimeout(notifyChanged, 50);
             })
             .catch(error => host.toast(`Could not import: ${error.message}`));
@@ -135,44 +192,67 @@ function SheetApp({ initial, initialActive, host, fileId, version }) {
     const askAI = () => {
         const api = ref.current;
         const selection = api?.getSelection?.()?.[0];
-        if (!selection || selection.row?.[0] === undefined) { host.toast('Select a cell first.'); return; }
+        if (!selection || selection.row?.[0] === undefined) {
+            host.toast('Select a cell first.');
+            return;
+        }
         const sheetName = (api.getAllSheets?.().find(sh => sh.status === 1) || {}).name || 'Sheet1';
-        const r = selection.row[0], c = selection.column?.[0] ?? 0;
+        const r = selection.row[0];
+        const c = selection.column?.[0] ?? 0;
         let col = '';
         let n = c;
-        do { col = String.fromCharCode(65 + (n % 26)) + col; n = Math.floor(n / 26) - 1; } while (n >= 0);
+        do {
+            col = String.fromCharCode(65 + (n % 26)) + col;
+            n = Math.floor(n / 26) - 1;
+        } while (n >= 0);
         const value = api.getCellValue(r, c);
         host.askAI(`${sheetName}!${col}${r + 1} = ${JSON.stringify(value ?? null)}`);
     };
 
     const undoAiEdit = () => {
-        host.undoAiEdit();
-        setAiUndoAvailable(host.hasAiUndo());
+        // Defer unmount/remount out of React's active event dispatch cycle.
+        queueMicrotask(() => {
+            host.undoAiEdit();
+        });
+        setAiUndoAvailable(false);
     };
 
-    return React.createElement(React.Fragment, null,
-        fileInput.current,
-        React.createElement('div', { className: 'sheet-tools' },
-            React.createElement('label', { className: 'sheet-btn', title: 'Import .xlsx or .csv' },
+    return React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(
+            'div',
+            { className: 'sheet-tools' },
+            React.createElement(
+                'label',
+                { className: 'sheet-btn', title: 'Import .xlsx or .csv' },
                 'Import',
                 React.createElement('input', {
-                    type: 'file', accept: '.xlsx,.csv',
+                    type: 'file',
+                    accept: '.xlsx,.csv',
                     style: { display: 'none' },
-                    onChange: event => importFile(event.target.files?.[0])
+                    onChange: event => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+                        importFile(file);
+                    }
                 })
             ),
             React.createElement('button', { className: 'sheet-btn', onClick: () => exportAs('xlsx') }, 'Export .xlsx'),
             React.createElement('button', { className: 'sheet-btn', onClick: () => exportAs('csv') }, 'Export .csv'),
             aiUndoAvailable && React.createElement('button', { className: 'sheet-btn sheet-btn-accent', onClick: undoAiEdit }, 'Undo AI edit'),
-            React.createElement('button', { className: 'sheet-btn', onClick: () => askAI() }, 'Ask AI'),
-            React.createElement('span', { className: 'sheet-legend' },
-                React.createElement('span', { className: 'sheet-legend-swatch' }), 'formula cells are tinted')
+            React.createElement('button', { className: 'sheet-btn', onClick: askAI }, 'Ask AI'),
+            React.createElement(
+                'span',
+                { className: 'sheet-legend' },
+                React.createElement('span', { className: 'sheet-legend-swatch' }),
+                'formula cells are tinted'
+            )
         ),
         React.createElement(Workbook, {
             key: remountKey,
             ref,
             data: sheets,
-            version,
             onChange: handleChange,
             showToolbar: true,
             showFormulaBar: true,
@@ -198,36 +278,65 @@ function SheetApp({ initial, initialActive, host, fileId, version }) {
 // ── Workspace contract wrapper ──────────────────────────────────────────────
 
 const EDITOR_CSS = `
-.sheet-root { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--app-surface); font: 400 13px/1.4 var(--app-font); }
-.sheet-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--app-border-soft); background: var(--app-surface); }
-.sheet-btn { display: inline-flex; align-items: center; padding: 7px 13px; background: var(--app-surface-2); border: 1px solid var(--app-border-input); border-radius: var(--app-radius); color: var(--app-text-2); font: 500 13px/1.2 var(--app-font); cursor: pointer; }
+.sheet-root { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--app-surface); color: var(--app-text); font: 400 13px/1.4 var(--app-font); }
+.sheet-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--app-border-soft); background: var(--app-surface-2); }
+.sheet-btn { display: inline-flex; align-items: center; padding: 7px 13px; background: var(--app-surface); border: 1px solid var(--app-border-input); border-radius: var(--app-radius); color: var(--app-text-2); font: 500 13px/1.2 var(--app-font); cursor: pointer; }
 .sheet-btn:hover { background: var(--app-surface-hover); }
 .sheet-btn:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
 .sheet-btn-accent { color: var(--app-accent); }
-.sheet-legend { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--app-muted); font-size: 11.5px; }
+.sheet-legend { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; color: var(--app-text-2); font-size: 11.5px; }
 .sheet-legend-swatch { width: 14px; height: 14px; border-radius: 4px; background: ${FORMULA_TINT}; border: 1px solid var(--app-border-input); }
-.sheet-mount { flex: 1; min-height: 0; overflow: hidden; }
+.sheet-mount { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; background: var(--app-surface); }
 
-/* Theme the FortuneSheet chrome to the app (the canvas grid stays a light
-   paper surface — the library paints cells on <canvas>). */
-.sheet-root .fortune-container { font-family: var(--app-font); }
-.sheet-root .fortune-toolbar { background: var(--app-surface-2) !important; border-bottom: 1px solid var(--app-border-soft); }
-.sheet-root .fortune-toolbar .fortune-toolbar-compressed, .sheet-root .fortune-toolbar-zoom { color: var(--app-text-2); }
-.sheet-root .fortune-toolbar-button svg { color: var(--app-text-2); }
-.sheet-root .fortune-toolbar-zoom-menu, .sheet-root .fortune-toolbar-menu, .sheet-root .fortune-border-select-menu,
-.sheet-root .fortune-context-menu, .sheet-root .fortune-filter-menu, .sheet-root .fortune-dialog,
-.sheet-root .fortune-dropdown, .fortune-color-picker, .fortune-border-style-picker-menu {
-    background: #303030 !important; color: var(--app-text-2) !important; border: 1px solid var(--app-border-input) !important; box-shadow: 0 16px 40px rgba(0,0,0,.5) !important;
+.sheet-root .fortune-container { flex: 1; min-height: 0; height: auto !important; color: #141414; filter: invert(.9) hue-rotate(180deg); }
+.sheet-root .fortune-container img,
+.sheet-root .luckysheet-modal-dialog-image { filter: invert(1) hue-rotate(180deg); }
+.sheet-root .fortune-workarea { position: relative; z-index: 20; }
+.sheet-root .fortune-workarea > header { position: relative; z-index: 31; }
+.sheet-root .fortune-toolbar { z-index: 30; }
+.sheet-root .fortune-fx-editor { position: relative; z-index: 0; }
+.sheet-root .fortune-tooltip { z-index: 1100 !important; }
+.sheet-root .fortune-workarea:has(.fortune-toolbar-combo-popup) .fortune-tooltip { visibility: hidden !important; }
+.sheet-root .fortune-toolbar-combo-popup,
+.sheet-root .fortune-toolbar-menu,
+.sheet-root .fortune-context-menu,
+.sheet-root .fortune-filter-menu,
+.sheet-root .fortune-dialog,
+.sheet-root .fortune-dropdown,
+.sheet-root .fortune-border-select-menu,
+.sheet-root .fortune-sheet-menu,
+.sheet-root .fortune-sheet-list,
+.sheet-root .fortune-color-picker,
+.sheet-root .fortune-border-style-picker-menu {
+    background: #fff !important;
+    color: #141414 !important;
+    border: 1px solid #d5d5d5 !important;
+    box-shadow: 0 12px 30px rgba(0,0,0,.2) !important;
 }
-.sheet-root .fortune-context-menu-item:hover, .sheet-root .fortune-toolbar-menu-item:hover { background: #3d3d3d !important; }
-.sheet-root .fortune-fx-editor { background: var(--app-surface-2) !important; color: var(--app-text-2) !important; border-color: var(--app-border-input) !important; }
-.sheet-root .fortune-fx-icon { color: var(--app-muted); }
-.sheet-root .fortune-sheet-tabs { background: var(--app-surface) !important; border-top: 1px solid var(--app-border-soft); }
-.sheet-root .fortune-sheet-tabs .fortune-sheet-tab { color: var(--app-muted); border-color: var(--app-border-soft); }
-.sheet-root .fortune-sheet-tabs .fortune-sheet-tab.active { color: var(--app-text); border-color: var(--app-accent); background: var(--app-surface-2); }
-.sheet-root .fortune-sheet-menu, .sheet-root .fortune-sheet-tabs .fortune-sheet-list { background: #303030; border-color: var(--app-border-input); color: var(--app-text-2); }
-.sheet-root .fortune-dialog input, .sheet-root .fortune-dialog select { background: var(--app-surface-2); color: var(--app-text-2); border: 1px solid var(--app-border-input); border-radius: 6px; padding: 6px 10px; }
-.sheet-root .fortune-dialog-box-button-container button { background: var(--app-surface-2); border: 1px solid var(--app-border-input); border-radius: var(--app-radius); color: var(--app-text-2); }
+.sheet-root .fortune-toolbar-combo-popup *,
+.sheet-root .fortune-toolbar-menu *,
+.sheet-root .fortune-context-menu *,
+.sheet-root .fortune-filter-menu *,
+.sheet-root .fortune-dialog *,
+.sheet-root .fortune-dropdown *,
+.sheet-root .fortune-border-select-menu *,
+.sheet-root .fortune-sheet-menu *,
+.sheet-root .fortune-sheet-list *,
+.sheet-root .fortune-color-picker *,
+.sheet-root .fortune-border-style-picker-menu * { color: #141414 !important; opacity: 1 !important; }
+.sheet-root .fortune-toolbar-select {
+    max-height: min(70vh, calc(100vh - 170px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+.sheet-root .fortune-toolbar-select::-webkit-scrollbar { display: block; width: 8px; }
+.sheet-root .fortune-toolbar-select::-webkit-scrollbar-thumb { background: #777; border-radius: 4px; }
+.sheet-root .fortune-toolbar-menu-line:hover,
+.sheet-root .fortune-context-menu-item:hover,
+.sheet-root .fortune-toolbar-menu-item:hover { background: #e8e8e8 !important; }
+.sheet-root .fortune-dialog input,
+.sheet-root .fortune-dialog select { background: #fff !important; color: #141414 !important; }
 `;
 
 function injectStyles() {
@@ -255,31 +364,37 @@ function createSheetEditor({ container, file, ctx }) {
     let renderVersion = 0;      // bump forces a clean remount for AI edits
     let reactRoot = null;
     let destroyed = false;
+    let userInteracted = false;
     let live = { sheets: null, api: null };
+    const interactionEvents = ['pointerdown', 'keydown', 'input', 'paste'];
+    const markUserInteraction = () => { userInteracted = true; };
+    for (const eventName of interactionEvents) {
+        mount.addEventListener(eventName, markUserInteraction, true);
+    }
 
     const host = {
         markDirty: () => ctx.onChanged(),
+        hasUserInteracted: () => userInteracted,
+        resetUserInteraction: () => { userInteracted = false; },
         toast: (message, tone) => ctx.toast(message, tone),
         askAI: (text) => ctx.askAI(text),
         registerLive: (instanceVersion, sheets, api) => {
-            if (instanceVersion !== renderVersion) return;   // stale instance
+            if (instanceVersion !== renderVersion || destroyed) return;
             live = { sheets, api };
-            // Also on the container for debugging / testing.
             container.__sheetApi = api;
             container.__sheetLiveSheets = sheets;
         },
         undoAiEdit: () => {
-            if (!aiSnapshot || !reactRoot) return;
-            applyContent(aiSnapshot, { skipSnapshot: true });
+            if (destroyed || !aiSnapshot || !reactRoot) return;
+            const snapshot = aiSnapshot;
             aiSnapshot = null;
+            applyContent(snapshot, { skipSnapshot: true });
             ctx.onChanged();
         },
         hasAiUndo: () => !!aiSnapshot
     };
 
     function liveContent() {
-        // Prefer reading the workbook directly: the registered snapshot can lag
-        // the live state by one commit, which would lose a just-typed cell.
         try {
             const all = live.api?.getAllSheets?.();
             if (Array.isArray(all) && all.length) {
@@ -287,7 +402,9 @@ function createSheetEditor({ container, file, ctx }) {
                 const active = (all.find(sheet => sheet.status === 1) || all[0])?.name || null;
                 return { format: 'fortune', sheets: storage, active };
             }
-        } catch (error) { console.warn('[sheet-editor] getAllSheets failed:', error); }
+        } catch (error) {
+            console.warn('[sheet-editor] getAllSheets failed:', error);
+        }
         const sheets = Array.isArray(live.sheets) ? live.sheets : null;
         if (sheets) {
             const storage = toStorageSheets(sheets, live.api);
@@ -298,10 +415,10 @@ function createSheetEditor({ container, file, ctx }) {
     }
 
     function applyContent(content, { skipSnapshot = false } = {}) {
-        if (!skipSnapshot) aiSnapshot = liveContent();   // capture the real live state
+        if (destroyed) return;
+        if (!skipSnapshot) aiSnapshot = liveContent();
+        host.resetUserInteraction();
         renderVersion += 1;
-        // Root-level key changes are not honored by createRoot; a clean
-        // unmount + fresh root guarantees the new initial state mounts.
         reactRoot.unmount();
         reactRoot = createRoot(mount);
         reactRoot.render(React.createElement(SheetApp, {
@@ -309,23 +426,22 @@ function createSheetEditor({ container, file, ctx }) {
             initial: content.sheets || [],
             initialActive: content.active,
             host,
-            fileId: file.id,
             version: renderVersion
         }));
     }
 
-    // Mount the React app (normalize first: keeps formula f formats valid).
     let initialContent = file.content || {};
     try {
         if (window.FilesCore) initialContent = window.FilesCore.normalizeContent('sheet', initialContent);
-    } catch (error) { console.warn('[sheet-editor] normalize failed, using raw content:', error); }
+    } catch (error) {
+        console.warn('[sheet-editor] normalize failed, using raw content:', error);
+    }
     reactRoot = createRoot(mount);
     reactRoot.render(React.createElement(SheetApp, {
         key: 'sheet-0',
         initial: initialContent.sheets || [],
         initialActive: initialContent.active,
         host,
-        fileId: file.id,
         version: 0
     }));
 
@@ -359,14 +475,19 @@ function createSheetEditor({ container, file, ctx }) {
                         if (target?.id) api.activateSheet?.({ id: target.id });
                     }
                     api.scroll({ targetRow: Math.max(0, row - 3), targetColumn: Math.max(0, col - 2) });
-                    api.setSelection({ row: [row, row], column: [col - 1, col - 1] });
+                    api.setSelection([{ row: [row, row], column: [col - 1, col - 1] }]);
                 } catch { /* highlight is best-effort */ }
             }
         },
-        focus() { mount.querySelector('canvas')?.focus?.(); },
+        focus() {
+            mount.querySelector('canvas')?.focus?.();
+        },
         destroy() {
             if (destroyed) return;
             destroyed = true;
+            for (const eventName of interactionEvents) {
+                mount.removeEventListener(eventName, markUserInteraction, true);
+            }
             setTimeout(() => reactRoot?.unmount?.(), 0);
         }
     };

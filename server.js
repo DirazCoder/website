@@ -411,11 +411,17 @@ function runWorkspaceFileTool(store, name, args) {
         if (!title) return { error: 'File title must be non-empty.' };
         let content;
         if (args.content && typeof args.content === 'object') {
+            if (args.initial_ops !== undefined) {
+                return { error: 'Choose either canonical content or initial_ops, not both. No file was created.' };
+            }
             content = FilesCore.normalizeContent(type, args.content);
         } else {
             content = FilesCore.createContent(type, title);
             // Allow initial ops for the type (e.g. blocks / cells / slides).
             if (Array.isArray(args.initial_ops) && args.initial_ops.length) {
+                if (type === 'slides' && args.initial_ops.every(op => op?.op === 'add_slide')) {
+                    content.slides = [];
+                }
                 const applied = FilesCore.applyOps(type, content, args.initial_ops);
                 if (!applied.ok) return { error: applied.error };
                 content = applied.content;
@@ -446,7 +452,20 @@ function runWorkspaceFileTool(store, name, args) {
 
     // lib_edit_file
     const ops = Array.isArray(args.ops) ? args.ops : null;
-    if (!ops || !ops.length) return { error: 'ops must be a non-empty array of targeted operations.' };
+    if (args.ops !== undefined && !ops) return { error: 'ops must be an array of targeted operations.' };
+    const hasOps = Boolean(ops?.length);
+    if (!hasOps && args.title === undefined) return { error: 'Provide a title or a non-empty array of targeted operations.' };
+    if (file.type === 'doc' && ops?.some(op => op?.op === 'set_title')) {
+        const blockIds = new Set(FilesCore.projectFile('doc', file.content).text
+            .split('\n').slice(1).map(line => line.split(' | ')[0]));
+        const malformedTitleOp = ops.find(op => op?.op === 'set_title'
+            && (typeof op.title !== 'string' || !op.title.trim() || !blockIds.has(op.id)));
+        if (malformedTitleOp) {
+            return {
+                error: 'set_title edits an existing document block and requires its own non-empty title plus a block id from lib_read_file. The top-level title renames the file; it does not fill ops[].title. Use set_text with the block id for ordinary heading or paragraph edits.'
+            };
+        }
+    }
     const baseVersion = args.base_version === undefined || args.base_version === null ? file.version : Number(args.base_version);
     if (baseVersion !== file.version) {
         return {
@@ -455,23 +474,30 @@ function runWorkspaceFileTool(store, name, args) {
             current_version: file.version
         };
     }
+    let cleanTitle;
     if (args.title !== undefined) {
-        const cleanTitle = String(args.title).trim().slice(0, 200);
+        cleanTitle = String(args.title).trim().slice(0, 200);
         if (!cleanTitle) return { error: 'File title must be non-empty.' };
-        const renamed = store.saveFile(file.id, { title: cleanTitle, base_version: file.version, source: 'ai', note: 'Renamed' });
-        if (renamed.error) return renamed;
-        if (renamed.conflict) return { error: `Stale version: the file is at version ${renamed.current_version}. Re-read it.`, stale: true, current_version: renamed.current_version };
-        file.version = renamed.file.version;
     }
-    const applied = FilesCore.applyOps(file.type, file.content, ops);
-    if (!applied.ok) return { error: applied.error };
-    const size = JSON.stringify(applied.content).length;
-    if (size > FilesCore.MAX_CONTENT_BYTES) return { error: 'Edit would make the file too large.' };
+    let applied = null;
+    if (hasOps) {
+        applied = FilesCore.applyOps(file.type, file.content, ops);
+        if (!applied.ok) return { error: applied.error };
+        const size = JSON.stringify(applied.content).length;
+        if (size > FilesCore.MAX_CONTENT_BYTES) return { error: 'Edit would make the file too large.' };
+    } else if (cleanTitle === file.title) {
+        return {
+            file: { id: file.id, type: file.type, title: file.title, version: file.version },
+            applied_ops: 0,
+            anchors: []
+        };
+    }
     const result = store.saveFile(file.id, {
-        content: applied.content,
-        base_version: file.version,
+        ...(hasOps ? { content: applied.content } : {}),
+        ...(cleanTitle !== undefined ? { title: cleanTitle } : {}),
+        base_version: baseVersion,
         source: 'ai',
-        note: String(args.note || `${ops.length} operation(s)`)
+        note: String(args.note || (hasOps ? `${ops.length} operation(s)` : 'Renamed'))
     });
     if (result.error) return result;
     if (result.conflict) {
@@ -479,8 +505,8 @@ function runWorkspaceFileTool(store, name, args) {
     }
     return {
         file: { id: result.file.id, type: result.file.type, title: result.file.title, version: result.file.version },
-        applied_ops: ops.length,
-        anchors: FilesCore.opAnchors(file.type, ops)
+        applied_ops: hasOps ? ops.length : 0,
+        anchors: hasOps ? FilesCore.opAnchors(file.type, ops) : []
     };
 }
 
@@ -874,10 +900,26 @@ const AGENT_TOOLS = [
     { type:'function', function:{ name:'publish_page', description:'Publish an HTML page with a private, unguessable link (32 random hex chars). Returns the URL. The page is served in a strict sandbox (no network, no access to this app or its API). Use update_published_page and delete_published_page with the returned id. Always show the user the full link.', parameters:{ type:'object', properties:{ content:{type:'string', description:'Full HTML document'}, content_type:{type:'string'} }, required:['content'] } } },
     { type:'function', function:{ name:'update_published_page', description:'Update the content of a previously published page (same link).', parameters:{ type:'object', properties:{ id:{type:'string'}, content:{type:'string'} }, required:['id','content'] } } },
     { type:'function', function:{ name:'delete_published_page', description:'Delete (unpublish) a published page. Its link stops working immediately.', parameters:{ type:'object', properties:{ id:{type:'string'} }, required:['id'] } } },
-    { type:'function', function:{ name:'lib_list_files', description:'List the user\'s workspace files (Documents, Spreadsheets, Slides, Whiteboards, Designs) with id, type, title and version. Optional query filters by title; optional type filters to one of doc, sheet, slides, board, design.', parameters:{ type:'object', properties:{ type:{type:'string',enum:['doc','sheet','slides','board','design']}, query:{type:'string'} }, required:[] } } },
-    { type:'function', function:{ name:'lib_read_file', description:'Read one workspace file as compact, addressable text (block ids, cell refs, slide ids, element ids). Long files come in pages: call again with offset set to next_offset. Always read before editing; every edit must carry the version you read.', parameters:{ type:'object', properties:{ id:{type:'string'}, offset:{type:'integer'} }, required:['id'] } } },
-    { type:'function', function:{ name:'lib_create_file', description:'Create a workspace file. Type doc = document, sheet = spreadsheet, slides = slide deck, board = whiteboard, design = web page design. Use initial_ops to seed content in the same format lib_edit_file accepts.', parameters:{ type:'object', properties:{ type:{type:'string',enum:['doc','sheet','slides','board','design']}, title:{type:'string'}, content:{type:'object',description:'Optional full content object; omit to start empty and use initial_ops instead'}, initial_ops:{type:'array',items:{type:'object'},description:'Ops as in lib_edit_file'} }, required:['type','title'] } } },
-    { type:'function', function:{ name:'lib_edit_file', description:'Edit a workspace file with small targeted ops, applied atomically (all or nothing, one version). ALWAYS lib_read_file first and pass base_version = the version you read; stale edits are rejected with the current version. Many ops per call are fine. Doc ops: set_text {id, text (markdown inline: **bold**, *italic*, `code`, [text](url))}, set_title {id, title}, insert_blocks {after (block id or null for end, or at:"start"), blocks:[{type:paragraph|heading|bulletList|orderedList|codeBlock|blockquote|table|image|horizontalRule, text, level?, language?, items?, rows?}]}, replace_block {id, block}, delete_block {id}, add_comment {id, text}, resolve_comment {id}. Sheet ops: set_cells {sheet, cells:[{ref like "A1" or r,c, value} | {range:"A1:B3", values:[[..]]}]}; value starting with "=" is a formula}, add_sheet {name}, rename_sheet {name, new_name}, freeze {sheet, rows, cols}. Slides ops: add_slide {after, layout: title|title-bullets|two-column|quote|section|blank, title, subtitle, bullets, left, right, quote, attribution, notes}, update_slide {id, title?, subtitle?, bullets?, left?, right?, quote?, attribution?, notes?, layout?}, delete_slide {id}, reorder_slides {order:[all ids]}, set_theme {theme}. Board ops: add_element {kind: rectangle|ellipse|diamond|arrow|line|text|sticky, x, y, w, h, text, color, toX, toY (arrows)}, update_element {id, x?, y?, w?, h?, text?, color?}, delete_element {id}, clear. Design ops: add_block {block: section|heading|paragraph|text|button|image|divider, text, css, parent?, after?}, set_text {component, text}, set_style {component, css}, set_attribute {component, name, value}, delete_component {component}.', parameters:{ type:'object', properties:{ id:{type:'string'}, base_version:{type:'integer'}, title:{type:'string'}, ops:{type:'array',items:{type:'object'}}, note:{type:'string'} }, required:['id','ops'] } } },
+    { type:'function', function:{
+        name:'lib_list_files',
+        description:'List active in-app workspace files with id, type, title, version, and updated time. Optional type is doc, sheet, slides, board, or design; optional query searches titles. Use this to locate an existing file before reading it.',
+        parameters:{ type:'object', properties:{ type:{type:'string',enum:['doc','sheet','slides','board','design']}, query:{type:'string'} }, required:[] }
+    } },
+    { type:'function', function:{
+        name:'lib_read_file',
+        description:'Read one in-app workspace file. Returns its file id, type, title, version, and compact content projection with addressable block/cell/slide/element/component ids. If next_offset is a number, call again with that offset to read the remaining pages. Always read before editing and copy ids and version exactly from the latest result.',
+        parameters:{ type:'object', properties:{ id:{type:'string'}, offset:{type:'integer'} }, required:['id'] }
+    } },
+    { type:'function', function:{
+        name:'lib_create_file',
+        description:'Create one user-visible in-app file: doc=document, sheet=spreadsheet, slides=slide deck, board=whiteboard, design=web page design. Supply a useful title and populate new work in this same call with non-empty initial_ops (same operation format as lib_edit_file); do not create an empty placeholder. A new doc already starts with a level-1 heading containing the file title, so append its body with insert_blocks after:null. The result returns file id/type/title/version, not generated content-block ids; read the file before any follow-up edit. When no library mode is selected, use content only if you already have a valid canonical content object.',
+        parameters:{ type:'object', properties:{ type:{type:'string',enum:['doc','sheet','slides','board','design']}, title:{type:'string'}, content:{type:'object',description:'Optional canonical file content. Prefer initial_ops for generated content.'}, initial_ops:{type:'array',items:{type:'object'},description:'Non-empty operations using the selected file type; every item must have an op field.'} }, required:['type','title'] }
+    } },
+    { type:'function', function:{
+        name:'lib_edit_file',
+        description:'Edit one in-app file. Read it first; pass its exact id and latest version as id and base_version. ops is an atomic array of type-specific operations; every item MUST have an op field and ids must be copied from the read result. Several ops in one call produce one version. On a stale-version error, read again and retry. File rename is different from document text: top-level title renames the file and may be used without ops. Document set_title changes a content block and requires its own block id and non-empty title; it is not the file name. Example rename: {id:"file-id",base_version:2,title:"New filename"}. Example heading edit: {id:"file-id",base_version:2,ops:[{op:"set_title",id:"blk-123",title:"New heading"}]}. Doc: insert_blocks {after:null|blockId, at:"start", before:blockId, blocks:[{type:"paragraph|heading|bulletList|orderedList|codeBlock|blockquote|table|image|horizontalRule",text,level,language,items,rows,src,alt}]}; set_text {id,text|items}; set_title {id,title}; replace_block {id,block}; delete_block {id}; add_comment {id?,text}; resolve_comment {id:commentId}. Text supports inline Markdown bold, italic, code, and links. Sheet: set_cells {sheet,cells:[{ref:"A1",value}|{range:"A1:B2",values:[[...]]}|{r,c,value}]}; values beginning with = are formulas; add_sheet {name,activate?}; rename_sheet {name,new_name}; freeze {sheet,rows,cols}. Slides: add_slide {after?,layout,title,subtitle,bullets,left,right,quote,attribution,notes}; update_slide {id,...fields}; delete_slide {id}; reorder_slides {order:[every slide id exactly once]}; set_theme {theme}. Whiteboard: add_element {kind:"rectangle|ellipse|diamond|arrow|line|text|sticky",x,y,w,h,text,color,toX,toY}; update_element {id,x?,y?,width?,height?,text?,strokeColor?,backgroundColor?,fontSize?,points?}; delete_element {id}; clear. Design: add_block {block:"section|heading|paragraph|text|button|image|divider",text,css,parent?,after?}; set_text {component,text}; set_style {component,css:object}; set_attribute {component,name,value}; delete_component {component}. Never use an operation belonging to another file type.',
+        parameters:{ type:'object', properties:{ id:{type:'string'}, base_version:{type:'integer'}, title:{type:'string'}, ops:{type:'array',items:{type:'object'}}, note:{type:'string'} }, required:['id','ops'] }
+    } },
     { type:'function', function:{ name:'make_card', description:'Validate and build a rich chat card: recipe (adjustable servings and timers), quiz (multiple choice with scoring), flashcards (flip cards), product (pick/carousel/comparison — NEVER invent prices or links: only include a price or link that came from a tool result, a file, or the user; otherwise omit them and the card shows "not provided"), linkpreview (call with url and fetch:true to read the real page title/description), translation, or draft (email/text with a copy button). Always set card.type. Example: {"type":"recipe","title":"Pancakes","servings":4,"ingredients":[{"amount":1.5,"unit":"cups","item":"flour"},{"amount":2,"unit":"","item":"eggs"}],"steps":["Whisk everything."]}. amount is a number; unit is empty for counted things. Fields by type: recipe {title, servings, ingredients:[{amount, unit, item}], steps:["text"], timers:[{label, minutes}]}; quiz {title, questions:[{q, options, answer: index from 0}]}; flashcards {title, cards:[{front, back}]}; product {title, mode: pick|carousel|compare, products:[{name, price, currency, link, notes}]}; linkpreview {url}; translation {from, to, source, translated}; draft {kind: email|text, to, subject, body}. Returns ready markdown with a fenced card block — paste it into your reply exactly so the user sees the interactive card. If it errors, fix the data or answer in plain text instead.', parameters:{ type:'object', properties:{ card:{type:'object', description:'The card object with a type field'} }, required:['card'] } } },
     { type:'function', function:{ name:'sports_scores', description:'Sports scores for a date (TheSportsDB, free API). Returns matches with real scores or "not started" and ready-to-use markdown - paste it into your reply and keep the attribution. NEVER invent or guess scores; if this tool errors or returns nothing, say you could not get the data.', parameters:{ type:'object', properties:{ date:{type:'string', description:'YYYY-MM-DD'}, sport:{type:'string', description:'One of: Soccer, Basketball, Ice Hockey, American Football, Baseball, Motorsport, Fighting, Tennis, Rugby, Golf'} }, required:['date'] } } },
     { type:'function', function:{ name:'sports_standings', description:'League standings table (TheSportsDB, free API). Returns the current table with ready-to-use markdown - paste it into your reply and keep the attribution. NEVER invent standings; if this tool errors, say you could not get the data.', parameters:{ type:'object', properties:{ league:{type:'string', description:'League name, e.g. "English Premier League"'}, season:{type:'string', description:'Optional, e.g. 2026-2027 for soccer or 2026 for US sports'}, sport:{type:'string'}, country:{type:'string', description:'Optional, narrows the league search, e.g. England'} }, required:['league'] } }},
@@ -905,9 +947,33 @@ const PROGRESS_NOTE_TOOLS = new Set([
     'memory_save', 'memory_search', 'memory_update', 'memory_delete', 'search_past_chats', 'end_conversation',
     'lib_list_files', 'lib_read_file', 'lib_create_file', 'lib_edit_file'
 ]);
+const WORKSPACE_FILE_OPS = [
+    'set_title', 'set_text', 'insert_blocks', 'replace_block', 'delete_block',
+    'add_comment', 'resolve_comment', 'set_cells', 'add_sheet', 'rename_sheet',
+    'freeze', 'add_slide', 'update_slide', 'delete_slide', 'reorder_slides',
+    'set_theme', 'add_element', 'update_element', 'delete_element', 'set_style',
+    'add_block', 'delete_component', 'set_attribute', 'clear'
+];
 for (const tool of AGENT_TOOLS) {
     if (!PROGRESS_NOTE_TOOLS.has(tool.function.name)) continue;
     const parameters = tool.function.parameters;
+    if (tool.function.name === 'lib_create_file') {
+        parameters.properties.initial_ops.items = {
+            type: 'object',
+            properties: { op: { type: 'string', enum: WORKSPACE_FILE_OPS } },
+            required: ['op']
+        };
+        tool.function.description += ' Every initial_ops item MUST include its operation name in the op field.';
+    }
+    if (tool.function.name === 'lib_edit_file') {
+        parameters.required = ['id'];
+        parameters.properties.ops.items = {
+            type: 'object',
+            properties: { op: { type: 'string', enum: WORKSPACE_FILE_OPS } },
+            required: ['op']
+        };
+        tool.function.description += ' Every ops item MUST include an op field, e.g. {"op":"insert_blocks","after":null,"blocks":[{"type":"paragraph","text":"..."}]}. A title-only rename may omit ops.';
+    }
     parameters.properties = {
         progress_note: {
             type: 'string',
@@ -936,6 +1002,120 @@ function getAvailableAgentTools() {
         for (const tool of connection.tools) connectedTools.push(tool);
     }
     return [...AGENT_TOOLS, ...connectedTools];
+}
+
+function withDocumentModeCreateSchema(tool, documentMode) {
+    if (tool.function.name !== 'lib_create_file') return tool;
+
+    const modeTool = JSON.parse(JSON.stringify(tool));
+    const parameters = modeTool.function.parameters;
+    delete parameters.properties.content;
+    parameters.properties.initial_ops = {
+        type: 'array',
+        minItems: 1,
+        description: 'Required populated operations for the selected in-app file type.',
+        items: documentMode === 'doc'
+            ? {
+                type: 'object',
+                properties: {
+                    op: { type: 'string', enum: ['insert_blocks'] },
+                    after: { type: ['string', 'null'] },
+                    blocks: {
+                        type: 'array',
+                        minItems: 1,
+                        items: {
+                            type: 'object',
+                            properties: {
+                                type: { type: 'string', enum: ['heading', 'paragraph', 'bulletList', 'orderedList', 'blockquote', 'table', 'codeBlock', 'image', 'horizontalRule'] },
+                                text: { type: 'string' },
+                                level: { type: 'integer' },
+                                items: { type: 'array', items: { type: 'string' } },
+                                rows: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
+                                language: { type: 'string' },
+                                src: { type: 'string' },
+                                alt: { type: 'string' },
+                                title: { type: 'string' }
+                            },
+                            required: ['type']
+                        }
+                    }
+                },
+                required: ['op', 'blocks']
+            }
+            : documentMode === 'sheet'
+                ? {
+                    type: 'object',
+                    properties: {
+                        op: { type: 'string', enum: ['set_cells', 'add_sheet', 'rename_sheet', 'freeze'] },
+                        sheet: { type: 'string' },
+                        cells: {
+                            type: 'array',
+                            minItems: 1,
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    ref: { type: 'string' },
+                                    range: { type: 'string' },
+                                    values: { type: 'array', items: { type: 'array', items: {} } },
+                                    r: { type: 'integer' },
+                                    c: { type: 'integer' },
+                                    value: {}
+                                }
+                            }
+                        },
+                        name: { type: 'string' },
+                        new_name: { type: 'string' },
+                        activate: { type: 'boolean' },
+                        rows: { type: 'integer' },
+                        cols: { type: 'integer' }
+                    },
+                    required: ['op']
+                }
+            : documentMode === 'slides'
+                ? {
+                    type: 'object',
+                    properties: {
+                        op: { type: 'string', enum: ['add_slide'] },
+                        layout: { type: 'string', enum: ['title', 'title-bullets', 'two-column', 'quote', 'section', 'blank'] },
+                        title: { type: 'string' },
+                        subtitle: { type: 'string' },
+                        bullets: { type: 'array', items: { type: 'string' } },
+                        left: { type: 'array', items: { type: 'string' } },
+                        right: { type: 'array', items: { type: 'string' } },
+                        quote: { type: 'string' },
+                        attribution: { type: 'string' },
+                        notes: { type: 'string' },
+                        image: { type: 'string' }
+                    },
+                    required: ['op', 'layout']
+                }
+            : parameters.properties.initial_ops.items
+    };
+    parameters.required = [...new Set([...parameters.required, 'initial_ops'])];
+    modeTool.function.description += ' In selected library mode, initial_ops is required and content is not accepted.';
+    return modeTool;
+}
+
+function getDocumentModeCreateArgError(args, documentMode) {
+    if (args.content !== undefined) {
+        return 'Selected library mode requires initial_ops. Remove content and include the completed content as operations in the same create call.';
+    }
+    if (!Array.isArray(args.initial_ops) || args.initial_ops.length === 0) {
+        return 'Include the completed content in a non-empty initial_ops array; do not create an empty file.';
+    }
+    if (documentMode === 'doc' && args.initial_ops.some(op => op?.op !== 'insert_blocks'
+        || !Array.isArray(op.blocks) || op.blocks.length === 0)) {
+        return 'For a selected Document, every initial_ops item must use op "insert_blocks" and include a non-empty blocks array. Example: {op:"insert_blocks",after:null,blocks:[{type:"paragraph",text:"Your content"}]}.';
+    }
+    if (documentMode === 'slides' && args.initial_ops.some(op => op?.op !== 'add_slide')) {
+        return 'For selected Slides creation, every initial_ops item must use "add_slide". Do not use update_slide or guess slide IDs; new slides do not have readable IDs until after creation.';
+    }
+    if (documentMode === 'sheet' && args.initial_ops.some(op =>
+        !['set_cells', 'add_sheet', 'rename_sheet', 'freeze'].includes(op?.op)
+        || (op.op === 'set_cells' && (!Array.isArray(op.cells) || op.cells.length === 0)))) {
+        return 'For selected Spreadsheet creation, use only set_cells, add_sheet, rename_sheet, or freeze. Every set_cells operation must include a non-empty cells array, for example {op:"set_cells",cells:[{ref:"A1",value:"Task"}]}. No file was created.';
+    }
+    return null;
 }
 
 const TASK_LIST_PROMPT = `
@@ -1214,11 +1394,15 @@ function getAgentApiErrorDetail(body) {
     return typeof message === 'string' ? message.replace(/\s+/g, ' ').slice(0, 240) : '';
 }
 
-async function runAgentLoop(res, modelId, messages, systemContent, requestedModel, workspaceId, thinkingEnabled, signal, conversationId = workspaceId, taskState = normalizeTaskState(), temperature = null, offline = false, noFiles = false, sessionId = 'default') {
+async function runAgentLoop(res, modelId, messages, systemContent, requestedModel, workspaceId, thinkingEnabled, signal, conversationId = workspaceId, taskState = normalizeTaskState(), temperature = null, offline = false, noFiles = false, sessionId = 'default', documentMode = null) {
     const blocked = name => (offline && needsInternet(name)) || (noFiles && FILE_TOOLS.has(name));
+    const enforceDocumentMode = Boolean(documentMode && !noFiles);
+    const modeFileTools = new Set(['lib_create_file', 'lib_read_file', 'lib_list_files']);
     const history = [...messages];
     const MAX_AGENT_STEPS = 40;
     let agentSteps = 0;
+    let modeFileCreated = false;
+    let modeCreateFailures = 0;
     let notifiedCondense = false;
     while (true) {
         if (++agentSteps > MAX_AGENT_STEPS) {
@@ -1249,7 +1433,13 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             presence_penalty: modelDef?.presencePenalty,
             seed: modelDef?.seed,
             stream: false,
-            tools: getAvailableAgentTools().filter(tool => !blocked(tool.function.name)), tool_choice: 'auto'
+            tools: getAvailableAgentTools().filter(tool => !blocked(tool.function.name)
+                && (!enforceDocumentMode || modeFileTools.has(tool.function.name))
+                && (tool.function.name !== 'lib_create_file' || !enforceDocumentMode || !modeFileCreated))
+                .map(tool => enforceDocumentMode ? withDocumentModeCreateSchema(tool, documentMode) : tool),
+            tool_choice: enforceDocumentMode && !modeFileCreated
+                ? { type: 'function', function: { name: 'lib_create_file' } }
+                : 'auto'
         };
 
         const payload = JSON.stringify(payloadObj);
@@ -1326,6 +1516,14 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
         const visibleContent = assistantContent.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
         if (!toolCalls.length) {
+            if (enforceDocumentMode && !modeFileCreated) {
+                history.push({ role: 'assistant', content: assistantContent.trim() || null });
+                history.push({
+                    role: 'system',
+                    content: `The user explicitly selected the in-app ${documentMode} format. Your response is not complete until lib_create_file succeeds. Call it now with type "${documentMode}", a useful title, and the full requested content in non-empty initial_ops. Every initial_ops item must be an object with an op field. For a doc, the title heading is created automatically; append the body using insert_blocks with after:null. Do not call another tool, create an empty file, or answer with only prose.`
+                });
+                continue;
+            }
             return visibleContent || (typeof rawContent === 'string' ? rawContent.trim() : '');
         }
 
@@ -1356,7 +1554,15 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             catch(e) {
                 argError = 'Arguments were not valid JSON' + (choice.finish_reason === 'length' ? ' (your output hit the token limit and was cut off)' : '') + '. Retry with a smaller write: split big files across several write_file calls.';
             }
+            if (enforceDocumentMode && (!toolArgs || typeof toolArgs !== 'object' || Array.isArray(toolArgs))) {
+                toolArgs = {};
+                argError = 'Create arguments must be a JSON object with a title and populated initial_ops.';
+            }
             if (toolArgs && typeof toolArgs === 'object') delete toolArgs.progress_note;
+            if (enforceDocumentMode && toolName === 'lib_create_file') {
+                toolArgs.type = documentMode;
+                if (!argError) argError = getDocumentModeCreateArgError(toolArgs, documentMode);
+            }
             if (clientGone(res)) return 'Client disconnected.';
             res.write(`data: ${JSON.stringify({type:'tool_call',id:call.id,batch_id:toolBatchId,tool:toolName,args:toolArgs})}\n\n`);
             // Sub-agent wiring: live events stream back tagged with this call's id.
@@ -1371,12 +1577,19 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
                 }
                 : null;
             let result;
-            if (batchHasAskUser && toolName !== 'ask_user') {
+            const modeToolBlocked = enforceDocumentMode
+                && (!modeFileTools.has(toolName) || (modeFileCreated && toolName === 'lib_create_file'));
+            if (modeToolBlocked) {
+                result = { error: `This request is locked to selected ${documentMode} creation. Include all content in lib_create_file.initial_ops; edits are not available in this turn.` };
+            } else if (batchHasAskUser && toolName !== 'ask_user') {
                 result = { ok: true, note: 'Skipped: ask_user ends the turn.' };
             } else {
                 result = blocked(toolName)
                     ? { error: 'That tool is turned off in Settings.' }
                     : argError ? { error: argError } : await executeTool(toolName, toolArgs, workspaceId, signal, conversationId, taskState, offline, noFiles, subAgentOptions, sessionId);
+            }
+            if (enforceDocumentMode && toolName === 'lib_create_file' && result?.file?.type === documentMode) {
+                modeFileCreated = true;
             }
             if (toolName === 'task_create' || toolName === 'task_update') {
                 if (!result || typeof result !== 'object') result = { message: String(result || '') };
@@ -1401,6 +1614,16 @@ async function runAgentLoop(res, modelId, messages, systemContent, requestedMode
             history.push({ role:'tool', tool_call_id:call.id, content: resultJson.length > MAX_TOOL_RESULT_CHARS
                 ? resultJson.slice(0, MAX_TOOL_RESULT_CHARS) + `...[truncated ${resultJson.length - MAX_TOOL_RESULT_CHARS} chars]`
                 : resultJson });
+            if (enforceDocumentMode && toolName === 'lib_create_file' && result?.error) {
+                modeCreateFailures++;
+                if (modeCreateFailures >= 2) {
+                    return `I couldn't create the selected ${documentMode} file after two attempts. The latest create attempt was rejected: ${result.error}`;
+                }
+                history.push({
+                    role: 'system',
+                    content: `The selected ${documentMode} file was not created. The previous lib_create_file call was rejected: ${result.error} Correct that exact problem and retry lib_create_file once with the complete content in its required initial_ops. Do not repeat the same invalid arguments.`
+                });
+            }
         }
         // Models often go silent between tool batches. Remind them (privately) so they talk mid-run.
         const onlyTaskTools = toolCalls.every(c => ['task_create', 'task_update'].includes(c.function?.name));
@@ -2192,6 +2415,17 @@ async function handleChatProxy(req, res) {
 
             // ── Step 0: Auto-extract memory from user message ────────────────
             const lastUserMessage = messages.slice().reverse().find(m => m.role === 'user');
+            const documentModeLabels = new Map([
+                ['doc', 'Document'],
+                ['sheet', 'Spreadsheet'],
+                ['slides', 'Slides'],
+                ['board', 'Whiteboard'],
+                ['design', 'Design']
+            ]);
+            const selectedDocumentMode = documentModeLabels.has(lastUserMessage?.documentMode)
+                ? lastUserMessage.documentMode
+                : null;
+            const selectedDocumentType = documentModeLabels.get(selectedDocumentMode);
             if (lastUserMessage) {
                 const rawUserText = extractTextFromMessage(lastUserMessage);
                 // Strip file content before memory extraction
@@ -2241,7 +2475,8 @@ async function handleChatProxy(req, res) {
             // Image generation remains a separate route; workspace requests shouldn't be mistaken for image prompts.
             const imageGenKeywords = /\b(generate|create|draw|make|render|produce|show me|give me)\b.*\b(image|picture|photo|art|drawing|illustration|visual|painting|portrait|landscape|scene)\b/i;
             const explicitImageGen = /\b(an image of|a picture of|draw me|create an image|generate an image|make an image)\b/i;
-            const isImageGenRequest = requestedModel === 'flux' || (!isWorkspaceAction && (imageGenKeywords.test(userText) || explicitImageGen.test(userText)));
+            const isImageGenRequest = !selectedDocumentMode
+                && (requestedModel === 'flux' || (!isWorkspaceAction && (imageGenKeywords.test(userText) || explicitImageGen.test(userText))));
 
             if (isImageGenRequest) {
                 console.log('[Router] Detected image generation request from text:', userText.substring(0, 60));
@@ -2428,13 +2663,31 @@ async function handleChatProxy(req, res) {
             })();
             const baseSystemContent = custom_prompt || BASE_PROMPT
                 + `\n\n${imageDescription ? `\n[IMAGE ATTACHED]: ${imageDescription}\n` : ''}${memoryContext}`;
+            const documentModePrompt = selectedDocumentType
+                ? `\n\n[MANDATORY IN-APP LIBRARY MODE: ${selectedDocumentType}]
+The user deliberately selected this output type in the library picker. Treat it as a hard requirement, not a suggestion. The matching type code is "${selectedDocumentType}". Create the requested content in the user's in-app library with lib_create_file; do not substitute chat prose, an artifact, a sandbox/Linux file, a DOCX/XLSX/PPTX/PDF download, load_skill, or present_files.
+
+REQUIRED WORKFLOW
+1. Use lib_create_file as the first and only creation call. The server forces this tool and enforces the selected type. Provide a meaningful file title and put the completed content in non-empty initial_ops in the same call. Every initial_ops entry must be an object with an op field. Do not create an empty file or make the user wait through a series of avoidable repair calls.
+2. For a Document (doc), create readable, complete content with a clear structure: a title is inserted automatically from the file title; append an introduction and useful sections with insert_blocks after:null. Use paragraphs, levelled headings, lists, tables, quotes, code blocks, images, or dividers only where they help the requested content. Example: {op:"insert_blocks",after:null,blocks:[{type:"heading",level:2,text:"Overview"},{type:"paragraph",text:"..."},{type:"bulletList",items:["...","..."]}]}. Do not use guessed IDs in initial_ops: the create tool does not return generated block IDs.
+3. For Slides (slides), put each slide in initial_ops as {op:"add_slide",layout:"title|title-bullets|two-column|quote|section|blank",...fields}. Use one add_slide per planned slide, including the title slide. Never use update_slide during creation: no slide IDs are available until the file has been created.
+4. Other supported library types are sheet (spreadsheet cells, formulas, sheets, frozen rows/columns), board (shapes, lines/arrows, text and sticky notes), and design (web-page sections, headings, text, buttons, images, dividers, styles and attributes). Use only operations valid for the selected type; their exact operations are in the workspace_library system instructions and lib_edit_file description. Never change the type to match a different tool.
+5. After a successful populated create, stop editing and give a short, truthful confirmation. The app opens the new file in its editor automatically. Do not call lib_read_file or lib_edit_file just to repeat a successful creation.
+6. Do not call lib_edit_file during selected-mode creation. For a later, separate edit request without a selected output mode, first call lib_read_file with the returned file id. Copy block/cell/sheet/slide/element/component IDs and the current version exactly from its output; read every page when next_offset is present. Then call lib_edit_file with that file id and base_version. Each operation needs its own correctly named op and operation-specific fields.
+
+TITLE AND ID RULES (critical)
+- The top-level title argument to lib_edit_file renames the FILE. It does not set a heading or fill an operation field.
+- The doc set_title operation edits one existing document block and requires its own id (a block id from lib_read_file) and its own non-empty title. Never use the file id as that block id. For normal heading/paragraph edits, prefer set_text with the block id.
+- Do not send both a top-level title and a malformed set_title operation. If renaming only, send id, base_version, and top-level title with no ops. If changing a heading, send an op such as {op:"set_text",id:"blk-...",text:"New heading"}.
+- If a tool returns an error, read the error, fix the exact bad argument, and retry; never report success for a failed tool call.`
+                : '';
 
 // Let the model choose tools through native function calling on every normal streamed turn.
 const useToolCalling = stream && !isImageGenMode;
 const systemContent = (useToolCalling
     ? baseSystemContent + HTML_PREVIEW_PROMPT + AGENT_PROMPT + TASK_LIST_PROMPT + formatTaskList(taskState) + '\n</task_list>' + (enable_charts === false ? '' : CHART_PROMPT)
                 : baseSystemContent + HTML_PREVIEW_PROMPT + NO_TOOLS_PROMPT + (enable_charts === false ? '' : CHART_PROMPT))
-                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + projectPrompt + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands run without a network; web tools and connectors are unavailable.' : '') + (fileTools === false ? '\n\nThe user turned off file creation and editing. Commands still run, but the filesystem is read-only.' : '') + (artifactContext ? `\n\n${artifactContext}` : '') + designSystemPrompt;
+                + ARTIFACT_PROMPT + formatUserProfile(userName, userWork) + projectPrompt + (internetAccess === false ? '\n\nInternet access is turned off by the user. Commands run without a network; web tools and connectors are unavailable.' : '') + (fileTools === false ? '\n\nThe user turned off file creation and editing. Commands still run, but the filesystem is read-only.' : '') + (artifactContext ? `\n\n${artifactContext}` : '') + designSystemPrompt + documentModePrompt;
 
             // ── Step 6: Handle streaming vs non-streaming ────────────────────
             const cacheInfo = trackPromptCache(session_id, systemContent);
@@ -2470,7 +2723,7 @@ const systemContent = (useToolCalling
                         await sandbox.checkpointWorkspace(workspaceId, String(lastUserMessage.id), { signal: res.signal });
                         if (clientGone(res)) return;
                         try {
-                            finalText = await runAgentLoop(res, modelId, processedMessages, systemContent, requestedModel, workspaceId, effectiveThinking, res.signal, conversationId, taskState, effectiveTemperature, internetAccess === false, fileTools === false, sessionId);
+                            finalText = await runAgentLoop(res, modelId, processedMessages, systemContent, requestedModel, workspaceId, effectiveThinking, res.signal, conversationId, taskState, effectiveTemperature, internetAccess === false, fileTools === false, sessionId, selectedDocumentMode);
                         } finally {
                             if (!clientGone(res) && stopInProgressTasks(taskState)) {
                                 res.write(`data: ${JSON.stringify({ type: 'task_state', task_state: taskState })}\n\n`);
@@ -5119,6 +5372,8 @@ if (require.main === module) server.listen(PORT, () => {
 
 server._testInternals = {
     executeTool,
+    withDocumentModeCreateSchema,
+    getDocumentModeCreateArgError,
     store,
     normalizeTaskState,
     formatTaskList,

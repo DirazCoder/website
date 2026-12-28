@@ -2,17 +2,25 @@
 
 .workspace-panel {
     position: fixed;
-    top: 16px;
-    right: 16px;
-    bottom: 16px;
+    top: var(--workspace-top, 64px);
+    right: 0;
+    bottom: 0;
     width: var(--workspace-w, 620px);
     display: flex;
     flex-direction: column;
     background: var(--app-surface);
-    border: 1px solid var(--app-border);
-    border-radius: var(--app-radius-lg);
-    overflow: hidden;
+    border-left: 1px solid var(--app-border);
+    overflow: visible;
     z-index: 65;
+}
+
+body.workspace-open:not(.workspace-narrow):not(.workspace-fullscreen) #comms {
+    right: var(--workspace-w, 620px) !important;
+}
+
+body.workspace-narrow #comms,
+body.workspace-fullscreen #comms {
+    right: 0 !important;
 }
 
 .workspace-resizer {
@@ -30,17 +38,18 @@
 .workspace-resizer::after {
     content: '';
     position: absolute;
-    left: 4px;
+    left: 3px;
     top: 32px;
     bottom: 32px;
     width: 2px;
     background: var(--app-border);
     border-radius: 1px;
+    transition: background-color 0.15s ease;
 }
 
 .workspace-resizer:hover::after,
 .workspace-resizer:active::after {
-    background: var(--app-accent);
+    background: var(--app-border-input);
 }
 
 body.ws-resizing {
@@ -48,38 +57,25 @@ body.ws-resizing {
     user-select: none;
 }
 
-/* Full screen: panel covers the view. */
-body.workspace-fullscreen .workspace-panel {
-    position: fixed;
-    inset: 0;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    width: 100% !important;
-    border-radius: 0;
-    border: none;
-    z-index: 90;
-}
-
-body.workspace-fullscreen .workspace-resizer {
-    display: none;
-}
-
-/* Narrow screens: the panel takes the whole view (above the chat). */
+/* Full screen & narrow: panel covers the view. */
+body.workspace-fullscreen .workspace-panel,
 body.workspace-narrow .workspace-panel {
     position: fixed;
     inset: 0;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
     width: 100% !important;
     border-radius: 0;
     border: none;
+}
+
+body.workspace-fullscreen .workspace-panel {
+    z-index: 90;
+}
+
+body.workspace-narrow .workspace-panel {
     z-index: 80;
 }
 
+body.workspace-fullscreen .workspace-resizer,
 body.workspace-narrow .workspace-resizer {
     display: none;
 }
@@ -93,6 +89,7 @@ body.workspace-narrow .workspace-resizer {
     padding: 0 10px 0 14px;
     border-bottom: 1px solid var(--app-border-soft);
     background: var(--app-surface);
+    flex: none;
 }
 
 .workspace-tabs {
@@ -113,7 +110,7 @@ body.workspace-narrow .workspace-resizer {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    max-width: 190px;
+    max-width: 280px;
     padding: 7px 8px 7px 10px;
     border: none;
     border-radius: var(--app-radius-md);
@@ -137,7 +134,7 @@ body.workspace-narrow .workspace-resizer {
 .workspace-tab .ws-tab-label {
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 130px;
+    max-width: 220px;
 }
 
 .ws-tab-icon {
@@ -291,14 +288,15 @@ body.workspace-narrow .workspace-resizer {
     position: absolute;
     top: 50px;
     right: 10px;
-    width: min(360px, calc(100% - 20px));
-    max-height: 70%;
-    overflow: auto;
+    width: min(320px, calc(100% - 20px));
+    max-height: min(360px, calc(100vh - 120px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: #303030;
     border: 1px solid var(--app-border-input);
     border-radius: 12px;
     padding: 6px;
-    z-index: 10;
+    z-index: 40;
     box-shadow: 0 16px 40px rgba(0, 0, 0, .5);
 }
 
@@ -358,6 +356,12 @@ body.workspace-narrow .workspace-resizer {
 }
 
 /* File card in the chat (matches chat message card surfaces) */
+.ws-file-cards {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+}
+
 .ws-file-card {
     display: inline-flex;
     align-items: center;
@@ -425,7 +429,7 @@ body.workspace-narrow .workspace-resizer {
 
 @media (max-width: 900px) {
     .workspace-panel {
-        top: 0; right: 0; bottom: 0; left: 0;
+        inset: 0;
         width: 100% !important;
         border-radius: 0;
         border: none;

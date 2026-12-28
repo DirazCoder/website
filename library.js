@@ -314,7 +314,7 @@
         for (const [type, label, hint] of FILE_TYPES) {
             const tile = document.createElement('button');
             tile.type = 'button';
-            tile.className = 'library-tile';
+            tile.className = `library-tile library-tile-${type}`;
             const icon = document.createElement('span');
             icon.className = 'library-tile-icon library-tile-icon-' + type;
             icon.appendChild(typeGlyph(type));
@@ -324,7 +324,8 @@
             const hintEl = document.createElement('small');
             hintEl.textContent = hint;
             tile.append(icon, labelEl, hintEl);
-            tile.addEventListener('click', () => createFile(type));
+            tile.setAttribute('aria-label', `Start a new chat in ${label} mode. ${hint}`);
+            tile.addEventListener('click', () => selectDocumentType(type));
             grid.appendChild(tile);
         }
         wrap.appendChild(grid);
@@ -372,6 +373,19 @@
         }
     }
 
+    function selectDocumentType(type) {
+        if (!Object.prototype.hasOwnProperty.call(TYPE_LABELS, type)) return false;
+        const comms = getComms();
+        if (typeof comms?.startNewConversation !== 'function' || typeof comms?.setDocumentMode !== 'function') {
+            comms?.showToast?.('Document mode is unavailable. Please reload and try again.', 'error');
+            return false;
+        }
+        close();
+        comms.startNewConversation();
+        comms.setDocumentMode(type);
+        return true;
+    }
+
     function fileRow(file, withActions) {
         const card = document.createElement('button');
         card.type = 'button';
@@ -396,7 +410,7 @@
         title.textContent = file.title;
         const sub = document.createElement('div');
         sub.className = 'library-item-sub';
-        sub.textContent = `${TYPE_LABELS[file.type] || file.type} · v${file.version}`;
+        sub.textContent = TYPE_LABELS[file.type] || file.type;
         main.append(title, sub);
         const meta = document.createElement('div');
         meta.className = 'library-item-meta';
@@ -685,7 +699,7 @@
 
     function newChat() {
         close();
-        getComms()?.clearChat();
+        getComms()?.startNewConversation?.();
     }
 
     // ── Shell ──────────────────────────────────────────────────────────────────
@@ -790,11 +804,11 @@
             item.addEventListener('click', () => { menu.open = false; onClick(); });
             items.appendChild(item);
         };
-        choose('Document', () => createFile('doc'));
-        choose('Spreadsheet', () => createFile('sheet'));
-        choose('Slides', () => createFile('slides'));
-        choose('Whiteboard', () => createFile('board'));
-        choose('Design', () => createFile('design'));
+        choose('Blank document', () => createFile('doc'));
+        choose('Blank spreadsheet', () => createFile('sheet'));
+        choose('Blank slides', () => createFile('slides'));
+        choose('Blank whiteboard', () => createFile('board'));
+        choose('Blank design', () => createFile('design'));
         choose('App', () => startPrompt('Build me a small web app that '));
         choose('Chat', newChat);
         menu.append(summary, items);
@@ -888,7 +902,8 @@
         _filterFiles: filterFiles,
         _recentsItems: recentsItems,
         _artifactKind: artifactKind,
-        _setChatArchived: setChatArchived
+        _setChatArchived: setChatArchived,
+        _selectDocumentType: selectDocumentType
     };
 
     if (document.readyState === 'loading') {

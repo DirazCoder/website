@@ -190,6 +190,21 @@ test('filterFiles applies query and type filters', () => {
     assert.equal(Library._filterFiles(files, { query: 'zzz', type: 'all' }).length, 0);
 });
 
+test('selectDocumentType selects a valid output mode and ignores unknown types', () => {
+    const { context, window } = makeContext();
+    const selected = [];
+    window.Comms = {
+        startNewConversation: () => selected.push('new-chat'),
+        setDocumentMode: type => selected.push(type)
+    };
+    const Library = loadLibrary(context);
+
+    assert.equal(Library._selectDocumentType('board'), true);
+    assert.deepEqual(selected, ['new-chat', 'board']);
+    assert.equal(Library._selectDocumentType('unknown'), false);
+    assert.deepEqual(selected, ['new-chat', 'board']);
+});
+
 test('recents merges chats, artifacts and files newest first', () => {
     const { context } = makeContext();
     const Library = loadLibrary(context);

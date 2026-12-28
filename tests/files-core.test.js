@@ -13,13 +13,183 @@ global.setInterval = (...args) => {
     return timer;
 };
 const server = require('../server');
-const { executeTool, store } = server._testInternals;
+const { executeTool, store, withDocumentModeCreateSchema, getDocumentModeCreateArgError } = server._testInternals;
 const FilesCore = require('../files-core');
 
 const SESSION = 'files-session';
 
 // The tools write through the shared store: give it its own temp database.
 store.initialize(fs.mkdtempSync(path.join(os.tmpdir(), 'aether-files-')));
+
+test('selected Document creation requires non-empty insert_blocks content', () => {
+    const createTool = {
+        type: 'function',
+        function: {
+            name: 'lib_create_file',
+            parameters: {
+                properties: {
+                    content: { type: 'object' },
+                    initial_ops: { type: 'array', items: { type: 'object' } }
+                },
+                required: ['type', 'title']
+            }
+        }
+    };
+    const modeTool = withDocumentModeCreateSchema(createTool, 'doc');
+    const parameters = modeTool.function.parameters;
+    const operationSchema = parameters.properties.initial_ops.items;
+
+    assert.ok(!Object.hasOwn(parameters.properties, 'content'));
+    assert.ok(parameters.required.includes('initial_ops'));
+    assert.equal(parameters.properties.initial_ops.minItems, 1);
+    assert.deepEqual(operationSchema.required, ['op', 'blocks']);
+    assert.deepEqual(operationSchema.properties.op.enum, ['insert_blocks']);
+    assert.equal(operationSchema.properties.blocks.minItems, 1);
+    assert.match(getDocumentModeCreateArgError({ content: {} }, 'doc'), /initial_ops/);
+    assert.match(getDocumentModeCreateArgError({ initial_ops: [{ op: 'insert_blocks' }] }, 'doc'), /non-empty blocks array/);
+    assert.match(getDocumentModeCreateArgError({ initial_ops: [{ op: 'insert_blocks', blocks: [] }] }, 'doc'), /non-empty blocks array/);
+    assert.equal(getDocumentModeCreateArgError({
+        initial_ops: [{ op: 'insert_blocks', after: null, blocks: [{ type: 'paragraph', text: 'Body' }] }]
+    }, 'doc'), null);
+});
+
+test('selected Slides creation uses add_slide without relying on unknown ids', async () => {
+    const createTool = {
+        type: 'function',
+        function: {
+            name: 'lib_create_file',
+            parameters: {
+                properties: {
+                    content: { type: 'object' },
+                    initial_ops: { type: 'array', items: { type: 'object' } }
+                },
+                required: ['type', 'title']
+            }
+        }
+    };
+    const operationSchema = withDocumentModeCreateSchema(createTool, 'slides')
+        .function.parameters.properties.initial_ops.items;
+    assert.deepEqual(operationSchema.properties.op.enum, ['add_slide']);
+    assert.deepEqual(operationSchema.required, ['op', 'layout']);
+    assert.match(getDocumentModeCreateArgError({
+        initial_ops: [{ op: 'update_slide', title: 'Title' }]
+    }, 'slides'), /Do not use update_slide or guess slide IDs/);
+    assert.equal(getDocumentModeCreateArgError({
+        initial_ops: [{ op: 'add_slide', layout: 'title', title: 'Title' }]
+    }, 'slides'), null);
+
+    const created = await run('lib_create_file', {
+        type: 'slides',
+        title: 'Why Diraz Is Cool',
+        initial_ops: [
+            { op: 'add_slide', layout: 'title', title: 'Why Diraz Is Cool' },
+            { op: 'add_slide', layout: 'title-bullets', title: 'The highlights', bullets: ['Curious', 'Creative'] }
+        ]
+    });
+    assert.ok(created.file?.id);
+    const slides = store.getFile(created.file.id).content.slides;
+    assert.equal(slides.length, 2);
+    assert.deepEqual(slides.map(slide => slide.title), ['Why Diraz Is Cool', 'The highlights']);
+});
+
+test('selected Spreadsheet rejects empty writes without leaving a library file', async () => {
+    const createTool = {
+        type: 'function',
+        function: {
+            name: 'lib_create_file',
+            parameters: {
+                properties: {
+                    content: { type: 'object' },
+                    initial_ops: { type: 'array', items: { type: 'object' } }
+                },
+                required: ['type', 'title']
+            }
+        }
+    };
+    const parameters = withDocumentModeCreateSchema(createTool, 'sheet').function.parameters;
+    assert.deepEqual(parameters.properties.initial_ops.items.properties.op.enum,
+        ['set_cells', 'add_sheet', 'rename_sheet', 'freeze']);
+    assert.equal(parameters.properties.initial_ops.items.properties.cells.minItems, 1);
+    assert.match(getDocumentModeCreateArgError({
+        initial_ops: [{ op: 'set_cells', cells: [] }]
+    }, 'sheet'), /non-empty cells array/);
+    assert.equal(getDocumentModeCreateArgError({
+        initial_ops: [{ op: 'set_cells', cells: [{ ref: 'A1', value: 'Task' }] }]
+    }, 'sheet'), null);
+
+    const title = 'Retryable project tracker';
+    const failed = await run('lib_create_file', {
+        type: 'sheet', title, initial_ops: [{ op: 'set_cells', cells: [] }]
+    });
+    assert.match(failed.error, /cells must be a non-empty array/);
+    assert.equal((await run('lib_list_files', { type: 'sheet', query: title })).files.length, 0);
+
+    const retried = await run('lib_create_file', {
+        type: 'sheet',
+        title,
+        initial_ops: [{ op: 'set_cells', cells: [{ ref: 'A1', value: 'Task' }] }]
+    });
+    assert.ok(retried.file?.id);
+    assert.equal((await run('lib_list_files', { type: 'sheet', query: title })).files.length, 1);
+});
+
+test('file creation rejects ignored initial_ops when canonical content is also supplied', async () => {
+    const result = await run('lib_create_file', {
+        type: 'sheet',
+        title: 'Conflicting create input',
+        content: {},
+        initial_ops: [{ op: 'set_cells', cells: [] }]
+    });
+    assert.match(result.error, /either canonical content or initial_ops/);
+    assert.equal((await run('lib_list_files', { type: 'sheet', query: 'Conflicting create input' })).files.length, 0);
+});
+
+test('failed initial operations leave no library file for any supported type', async () => {
+    const cases = [
+        {
+            type: 'doc',
+            invalid: { op: 'insert_blocks', after: null, blocks: [] },
+            valid: { op: 'insert_blocks', after: null, blocks: [{ type: 'paragraph', text: 'Ready' }] }
+        },
+        {
+            type: 'sheet',
+            invalid: { op: 'set_cells', cells: [] },
+            valid: { op: 'set_cells', cells: [{ ref: 'A1', value: 'Ready' }] }
+        },
+        {
+            type: 'slides',
+            invalid: { op: 'update_slide', id: 'unknown-slide', title: 'Ready' },
+            valid: { op: 'add_slide', layout: 'title', title: 'Ready' }
+        },
+        {
+            type: 'board',
+            invalid: { op: 'update_element', id: 'unknown-element', text: 'Ready' },
+            valid: { op: 'add_element', kind: 'rectangle', x: 10, y: 10, w: 100, h: 60 }
+        },
+        {
+            type: 'design',
+            invalid: { op: 'set_text', component: 'unknown-component', text: 'Ready' },
+            valid: { op: 'add_block', block: 'heading', text: 'Ready' }
+        }
+    ];
+
+    for (const item of cases) {
+        const title = `Atomic create retry ${item.type}`;
+        const failed = await run('lib_create_file', {
+            type: item.type, title, initial_ops: [item.invalid]
+        });
+        assert.ok(failed.error, `${item.type} invalid create should fail`);
+        assert.equal((await run('lib_list_files', { type: item.type, query: title })).files.length, 0,
+            `${item.type} failed create must not leave a library file`);
+
+        const retried = await run('lib_create_file', {
+            type: item.type, title, initial_ops: [item.valid]
+        });
+        assert.ok(retried.file?.id, `${item.type} valid retry should create a file`);
+        assert.equal((await run('lib_list_files', { type: item.type, query: title })).files.length, 1,
+            `${item.type} retry should leave exactly one library file`);
+    }
+});
 
 async function run(name, args) {
     return executeTool(name, args, 'conv-files', null, 'conv-files', { tasks: [], nextId: 1 }, false, false, null, SESSION);
@@ -56,6 +226,8 @@ test('doc ops: create, read as text, edit blocks, comments', async () => {
     assert.match(read.content, /codeBlock/);
     assert.equal(read.version, 2);
     assert.equal(read.next_offset, null, 'short file fits one page');
+    const commentId = /^comment (\S+)/m.exec(read.content)?.[1];
+    assert.ok(commentId, 'read projection exposes comment ids for resolve_comment');
 
     // set_text targets a block by id parsed from the projection.
     const blockLine = read.content.split('\n').find(line => line.includes('Install'));
@@ -66,6 +238,12 @@ test('doc ops: create, read as text, edit blocks, comments', async () => {
     });
     assert.equal(retext.file.version, 3);
     assert.ok(retext.anchors.some(a => a.kind === 'block' && a.id === blockId), 'set_text anchors its block');
+    const resolved = await run('lib_edit_file', {
+        id: created.file.id, base_version: 3,
+        ops: [{ op: 'resolve_comment', id: commentId }]
+    });
+    assert.equal(resolved.file.version, 4);
+    assert.match((await run('lib_read_file', { id: created.file.id })).content, new RegExp(`${commentId} \\| resolved`));
     const md = FilesCore.docToMarkdown(store.getFile(created.file.id).content);
     assert.match(md, /## Step 1: Install `node` first/);
 });
@@ -82,6 +260,42 @@ test('doc edits are atomic: a bad op rejects the whole batch', async () => {
     ]});
     assert.ok(failed.error, 'batch rejected');
     assert.equal(JSON.stringify(store.getFile(created.file.id).content), before, 'content untouched');
+});
+
+test('lib_edit_file supports title-only renames and leaves malformed edits atomic', async () => {
+    const created = await run('lib_create_file', { type: 'doc', title: 'Original title' });
+    const renamed = await run('lib_edit_file', {
+        id: created.file.id,
+        base_version: 1,
+        title: 'Renamed title'
+    });
+    assert.equal(renamed.file.title, 'Renamed title');
+    assert.equal(renamed.file.version, 2);
+    assert.equal(renamed.applied_ops, 0);
+
+    const failed = await run('lib_edit_file', {
+        id: created.file.id,
+        base_version: 2,
+        title: 'Should not be saved',
+        ops: [{ text: 'missing operation name' }]
+    });
+    assert.match(failed.error, /op name/i);
+    const unchanged = store.getFile(created.file.id);
+    assert.equal(unchanged.title, 'Renamed title');
+    assert.equal(unchanged.version, 2);
+});
+
+test('lib_edit_file explains the difference between file and block titles', async () => {
+    const created = await run('lib_create_file', { type: 'doc', title: 'Original title' });
+    const failed = await run('lib_edit_file', {
+        id: created.file.id,
+        base_version: 1,
+        title: 'New file name',
+        ops: [{ op: 'set_title', id: created.file.id }]
+    });
+    assert.match(failed.error, /top-level title renames the file/i);
+    assert.equal(store.getFile(created.file.id).title, 'Original title');
+    assert.equal(store.getFile(created.file.id).version, 1);
 });
 
 test('doc markdown round-trip preserves structure', () => {
@@ -142,30 +356,45 @@ test('board ops: shapes, arrows, text, update, delete', async () => {
     const created = await run('lib_create_file', { type: 'board', title: 'Flow' });
     const edited = await run('lib_edit_file', { id: created.file.id, ops: [
         { op: 'add_element', kind: 'sticky', x: 100, y: 100, text: 'Idea' },
-        { op: 'add_element', kind: 'rectangle', x: 300, y: 100, w: 200, h: 90 },
+        { op: 'add_element', kind: 'rectangle', x: 300, y: 100, w: 200, h: 90, text: 'Requirements' },
         { op: 'add_element', kind: 'arrow', x: 260, y: 145, toX: 300, toY: 145 },
         { op: 'add_element', kind: 'text', x: 50, y: 40, text: 'Flow diagram' }
     ]});
     const elements = store.getFile(created.file.id).content.elements;
-    assert.equal(elements.length, 5, 'sticky = rect + bound text');
+    assert.equal(elements.length, 6, 'sticky and labeled rectangle each create bound text');
     assert.equal(elements[0].type, 'rectangle');
     assert.equal(elements[0].backgroundColor, '#fff3bf');
     assert.equal(elements[1].type, 'text');
     assert.equal(elements[1].text, 'Idea');
     assert.equal(elements[1].containerId, elements[0].id);
     assert.equal(elements[2].type, 'rectangle');
-    assert.equal(elements[3].type, 'arrow');
+    assert.equal(elements[2].boundElements[0].id, elements[3].id);
+    assert.equal(elements[3].type, 'text');
+    assert.equal(elements[3].text, 'Requirements');
+    assert.equal(elements[3].containerId, elements[2].id);
+    assert.ok(elements[3].height > 28, 'bound labels use the shape interior, not a single-line strip');
+    assert.equal(elements[4].type, 'arrow');
     const read = await run('lib_read_file', { id: created.file.id });
     const idLine = read.content.split('\n').find(l => l.includes('Idea'));
     const elementId = idLine.split(' | ')[0];
     const moved = await run('lib_edit_file', { id: created.file.id, ops: [
         { op: 'update_element', id: elementId, x: 400, y: 300 },
-        { op: 'delete_element', id: elements[2].id }
+        { op: 'update_element', id: elements[2].id, x: 350, y: 120, width: 220, height: 100, text: 'Plan' }
     ]});
     assert.equal(moved.file.version, 3);
-    const after = store.getFile(created.file.id).content.elements;
-    assert.equal(after.length, 4);
+    let after = store.getFile(created.file.id).content.elements;
+    const updatedShape = after.find(e => e.id === elements[2].id);
+    const updatedLabel = after.find(e => e.containerId === elements[2].id);
     assert.equal(after.find(e => e.id === elementId).x, 400);
+    assert.equal(updatedShape.x, 350);
+    assert.equal(updatedLabel.x, updatedShape.x + 12);
+    assert.equal(updatedLabel.width, updatedShape.width - 24);
+    assert.equal(updatedLabel.text, 'Plan');
+    await run('lib_edit_file', { id: created.file.id, ops: [
+        { op: 'delete_element', id: elements[2].id }
+    ]});
+    after = store.getFile(created.file.id).content.elements;
+    assert.equal(after.length, 4, 'deleting a labeled shape also deletes its bound text');
 });
 
 test('design ops: blocks, text, styles, attributes', async () => {

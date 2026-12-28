@@ -2,9 +2,9 @@
 // the sheet bundle) only — the rest of the app stays vanilla.
 //
 // Contract: load at construction, getContent() returns the file JSON,
-// applyEdit(content) calls updateScene with the new elements (one-click
-// "Undo AI edit" restores the snapshot — Excalidraw's own undo only covers
-// interactive edits), highlight(anchors) selects + scrolls to AI elements.
+// applyEdit(content) swaps the scene (one-click "Undo AI edit" restores the
+// snapshot — Excalidraw's own undo only covers interactive edits),
+// highlight(anchors) selects + scrolls to AI elements.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -22,7 +22,12 @@ function el(tag, options = {}, children = []) {
     if (options.text !== undefined) node.textContent = options.text;
     if (options.title) node.title = options.title;
     for (const child of children) node.appendChild(child);
-    if (typeof options.onClick === 'function') node.addEventListener('click', event => { event.preventDefault(); options.onClick(); });
+    if (typeof options.onClick === 'function') {
+        node.addEventListener('click', event => {
+            event.preventDefault();
+            options.onClick();
+        });
+    }
     return node;
 }
 
@@ -40,11 +45,36 @@ const EDITOR_CSS = `
     --island-bg-color: #222222; --icon-fill-color: #f2f2f2; --button-bg: #2c2c2c;
     --button-hover-bg: #383838; --input-bg-color: #2c2c2c; --dialog-border: #3b3b3b;
 }
+body:has(.board-root) .App-menu__left,
+body:has(.board-root) .App-mobile-menu,
+body:has(.board-root) .dropdown-menu--mobile .dropdown-menu-container {
+    max-height: min(360px, calc(100vh - 180px)) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+}
+body:has(.board-root) .App-menu__left,
+body:has(.board-root) .App-mobile-menu {
+    width: min(320px, calc(100vw - 32px)) !important;
+    height: auto !important;
+    border-radius: 12px;
+}
+body:has(.board-root) .dropdown-menu--mobile {
+    left: 8px !important;
+    right: auto !important;
+    width: min(320px, calc(100vw - 32px)) !important;
+}
+body:has(.board-root) .dropdown-menu--mobile .dropdown-menu-container {
+    width: 100% !important;
+}
 .board-root .excalidraw { --color-primary: #3b82f6; --color-danger: #f87171; }
 `;
 
 function injectStyles() {
-    if (document.getElementById('board-editor-styles')) return;
+    const existing = document.getElementById('board-editor-styles');
+    if (existing) {
+        existing.textContent = EDITOR_CSS;
+        return;
+    }
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = 'vendor/workspace/board.css';
@@ -55,21 +85,21 @@ function injectStyles() {
     document.head.appendChild(style);
 }
 
-// Stored element JSON -> valid Excalidraw elements. AI-created and older
-// elements may miss fields Excalidraw's restore silently drops, so normalize
-// through its own converter (falls back to the raw list on any failure).
+// Stored element JSON -> valid Excalidraw elements.
+// Keep already-valid Excalidraw elements intact (so roundness, bindings,
+// arrowheads, groups, fontFamily, etc. are never stripped); only run
+// skeleton conversion for incomplete AI-generated elements.
 function normalizeElements(elements) {
     if (!Array.isArray(elements) || !elements.length) return [];
+    const active = elements.filter(element => element && !element.isDeleted);
+    const needsConversion = active.some(
+        element => element.version === undefined || element.versionNonce === undefined || element.seed === undefined
+    );
+    if (!needsConversion) return active;
+
     try {
-        const skeletons = elements.map(element => {
-            const base = {
-                id: element.id, type: element.type,
-                x: element.x, y: element.y,
-                width: element.width, height: element.height,
-                strokeColor: element.strokeColor, backgroundColor: element.backgroundColor,
-                fillStyle: element.fillStyle, strokeWidth: element.strokeWidth,
-                opacity: element.opacity, angle: element.angle
-            };
+        const skeletons = active.map(element => {
+            const base = { ...element };
             if (element.type === 'text' || element.type === 'sticky') {
                 base.text = element.text ?? element.originalText ?? '';
                 base.fontSize = element.fontSize || 20;
@@ -80,10 +110,10 @@ function normalizeElements(elements) {
             return base;
         });
         const converted = convertToExcalidrawElements(skeletons, { regenerateIds: false });
-        return Array.isArray(converted) && converted.length ? converted : elements;
+        return Array.isArray(converted) && converted.length ? converted : active;
     } catch (error) {
         console.warn('[board-editor] convertToExcalidrawElements failed, using raw elements:', error);
-        return elements;
+        return active;
     }
 }
 
@@ -98,24 +128,26 @@ function download(blob, name) {
 
 // ── React app ───────────────────────────────────────────────────────────────
 
-function BoardApp({ initial, host }) {
+function BoardApp({ initial, host, version }) {
     const excalidrawApiRef = useRef(null);
     const [aiUndoAvailable, setAiUndoAvailable] = useState(() => host.hasAiUndo());
 
     const handleChange = (elements, appState) => {
-        host.registerLive(elements, appState, excalidrawApiRef.current);
+        host.registerLive(version, elements, appState, excalidrawApiRef.current);
         host.markDirty();
     };
 
     useEffect(() => {
-        // Register the api as soon as excalidraw hands it over.
+        // Register the api as soon as Excalidraw hands it over, then stop polling.
         const timer = setInterval(() => {
-            if (excalidrawApiRef.current && !host.hasLive()) {
-                host.registerLive(excalidrawApiRef.current.getSceneElements(), null, excalidrawApiRef.current);
+            const api = excalidrawApiRef.current;
+            if (api) {
+                host.registerLive(version, api.getSceneElements(), api.getAppState(), api);
+                clearInterval(timer);
             }
-        }, 200);
+        }, 150);
         return () => clearInterval(timer);
-    }, []);
+    }, [version]);
 
     const exportPNG = async () => {
         const api = excalidrawApiRef.current;
@@ -151,19 +183,39 @@ function BoardApp({ initial, host }) {
         }
     };
 
-    return React.createElement(React.Fragment, null,
-        React.createElement('div', { className: 'board-tools' },
+    return React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(
+            'div',
+            { className: 'board-tools' },
             React.createElement('button', { className: 'board-btn', onClick: exportPNG }, 'Export PNG'),
             React.createElement('button', { className: 'board-btn', onClick: exportSVG }, 'Export SVG'),
-            aiUndoAvailable && React.createElement('button', {
-                className: 'board-btn accent',
-                onClick: () => { host.undoAiEdit(); setAiUndoAvailable(host.hasAiUndo()); }
-            }, 'Undo AI edit'),
-            React.createElement('span', { className: 'board-legend' }, 'shapes, arrows, text and sticky notes — ask the AI to add or move elements')
+            aiUndoAvailable && React.createElement(
+                'button',
+                {
+                    className: 'board-btn accent',
+                    onClick: () => {
+                        host.undoAiEdit();
+                        setAiUndoAvailable(host.hasAiUndo());
+                    }
+                },
+                'Undo AI edit'
+            ),
+            React.createElement(
+                'span',
+                { className: 'board-legend' },
+                'shapes, arrows, text and sticky notes — ask the AI to add or move elements'
+            )
         ),
-        React.createElement('div', { className: 'board-mount' },
+        React.createElement(
+            'div',
+            { className: 'board-mount' },
             React.createElement(Excalidraw, {
-                excalidrawAPI: api => { excalidrawApiRef.current = api; },
+                excalidrawAPI: api => {
+                    excalidrawApiRef.current = api;
+                    if (api) host.registerLive(version, api.getSceneElements(), api.getAppState(), api);
+                },
                 initialData: {
                     elements: normalizeElements(initial.elements || []),
                     appState: {
@@ -196,24 +248,31 @@ function createBoardEditor({ container, file, ctx }) {
     const root = el('div', { className: 'board-root' });
     container.appendChild(root);
 
-    let aiSnapshot = null;    // live content snapshot before the last AI edit
+    let destroyed = false;
+    let aiSnapshot = null;
     let reactRoot = null;
     let renderVersion = 0;
     let live = { elements: null, appState: null, api: null };
 
     const host = {
-        markDirty: () => ctx.onChanged(),
+        markDirty: () => {
+            if (!destroyed) ctx.onChanged();
+        },
         toast: (message, tone) => ctx.toast(message, tone),
-        registerLive: (elements, appState, api) => {
+        registerLive: (instanceVersion, elements, appState, api) => {
+            if (destroyed || instanceVersion !== renderVersion) return;
             live = { elements, appState, api };
             container.__boardApi = api;
             container.__boardElements = elements;
         },
-        hasLive: () => !!live.api,
         undoAiEdit: () => {
-            if (!aiSnapshot || !live.api) return;
-            live.api.updateScene({ elements: aiSnapshot.elements });
+            if (destroyed || !aiSnapshot || !live.api) return;
+            const snapshot = aiSnapshot;
             aiSnapshot = null;
+            live.api.updateScene({
+                elements: snapshot.elements,
+                appState: { viewBackgroundColor: snapshot.appState?.viewBackgroundColor || '#ffffff' }
+            });
             ctx.onChanged();
         },
         hasAiUndo: () => !!aiSnapshot
@@ -233,12 +292,13 @@ function createBoardEditor({ container, file, ctx }) {
         } catch { /* fall back below */ }
         return {
             format: 'excalidraw',
-            elements: Array.isArray(live.elements) ? live.elements : [],
+            elements: Array.isArray(live.elements) ? live.elements.filter(e => e && !e.isDeleted) : [],
             appState: { viewBackgroundColor: live.appState?.viewBackgroundColor || '#ffffff' }
         };
     }
 
     function applyContent(content) {
+        if (destroyed) return;
         aiSnapshot = liveContent();
         renderVersion += 1;
         reactRoot.unmount();
@@ -246,7 +306,8 @@ function createBoardEditor({ container, file, ctx }) {
         reactRoot.render(React.createElement(BoardApp, {
             key: `board-${renderVersion}`,
             initial: { elements: content.elements || [], appState: content.appState },
-            host
+            host,
+            version: renderVersion
         }));
     }
 
@@ -254,7 +315,8 @@ function createBoardEditor({ container, file, ctx }) {
     reactRoot.render(React.createElement(BoardApp, {
         key: 'board-0',
         initial: { elements: file.content?.elements || [], appState: file.content?.appState },
-        host
+        host,
+        version: 0
     }));
 
     return {
@@ -265,6 +327,7 @@ function createBoardEditor({ container, file, ctx }) {
             try {
                 if (!content || !Array.isArray(content.elements)) return false;
                 applyContent(content);
+                ctx.onChanged();
                 return true;
             } catch (error) {
                 console.error('[board-editor] applyEdit failed:', error);
@@ -278,10 +341,18 @@ function createBoardEditor({ container, file, ctx }) {
             const elements = live.api.getSceneElements().filter(e => ids.includes(e.id));
             if (!elements.length) return;
             live.api.scrollToContent(elements, { fitToViewport: true });
-            live.api.updateScene({ selectedElementIds: Object.fromEntries(ids.map(id => [id, true])) });
+            live.api.updateScene({
+                appState: {
+                    selectedElementIds: Object.fromEntries(ids.map(id => [id, true]))
+                }
+            });
         },
-        focus() { root.querySelector('canvas')?.focus?.(); },
+        focus() {
+            root.querySelector('canvas')?.focus?.();
+        },
         destroy() {
+            if (destroyed) return;
+            destroyed = true;
             setTimeout(() => reactRoot?.unmount?.(), 0);
         }
     };

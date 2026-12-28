@@ -2268,7 +2268,7 @@ const VizBlocks = (() => {
             header .text-lg { font-size: 14px !important; }
 
             /* Compact main margin */
-            main { margin: 4px !important; }
+            #comms, #system { margin: 4px !important; }
 
             /* Chat message tighter on mobile */
             .chat-message { padding: 6px 8px !important; }
@@ -2804,9 +2804,9 @@ const VizBlocks = (() => {
         #app > header > div:last-child { display: none !important; }
         nav.md\:hidden { display: none !important; }
 
-        main { margin: 0 !important; background: var(--clean-bg) !important; }
         #home, #arsenal, #intel { display: none !important; }
         #comms, #system {
+            margin: 0 !important;
             background: var(--clean-bg) !important;
             color: var(--clean-text) !important;
         }
@@ -2883,6 +2883,9 @@ const VizBlocks = (() => {
             background: transparent !important;
             box-shadow: none !important;
             text-align: center;
+        }
+        #chat-history:has(> .chat-message:not(#welcome-message)) > #welcome-message {
+            display: none !important;
         }
         #welcome-message .ai-avatar,
         #welcome-message .font-bold.text-cyan-400,
@@ -3878,10 +3881,11 @@ const VizBlocks = (() => {
                                     <svg aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14m7-7-7-7-7 7"/></svg>
                                 </button>
                             </div>
+                            <div id="document-mode-tray" class="document-mode-tray" role="group" aria-label="Selected document type" aria-live="polite" hidden></div>
                             <!-- Controls row — buttons always in a row below on mobile -->
                             <div class="flex items-center justify-between mt-2 text-xs gap-2 flex-wrap">
                                 <div class="flex items-center gap-3">
-                                    <button id="plus-menu-btn" type="button" class="text-gray-400 hover:text-gray-200 transition-colors flex items-center gap-1" title="Add" aria-label="Add (upload, artifacts, project, web search)" aria-haspopup="menu" style="width:32px;height:32px;justify-content:center;font:600 18px/1 system-ui,sans-serif">+</button>
+                                    <button id="plus-menu-btn" type="button" class="text-gray-400 hover:text-gray-200 transition-colors flex items-center gap-1" title="Add" aria-label="Add (upload, artifacts, project, web search)" aria-haspopup="menu" style="width:34px;height:34px;justify-content:center;font:600 18px/1 system-ui,sans-serif">+</button>
                                     <button id="magic-prompt-floating" class="text-purple-400 hover:text-purple-300 transition-colors flex items-center gap-1" title="Enhance prompt">
                                         <svg class="w-5 h-5 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                                         <span class="hidden sm:inline">Enhance Prompt</span>
@@ -3897,19 +3901,19 @@ const VizBlocks = (() => {
                                 <div class="flex items-center gap-2 ml-auto shrink-0">
                                     <span id="char-count" class="text-gray-500">0/8192</span>
                                     <div class="relative" id="model-pill-wrapper" style="z-index: 300;">
-                                        <button id="active-model-pill" type="button" aria-haspopup="menu" aria-expanded="false" class="flex max-w-[190px] items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-400/5 px-2 py-1 text-[10px] text-cyan-400 transition-all hover:border-cyan-400/60 hover:bg-cyan-400/10" onclick="event.stopPropagation(); const menu=document.getElementById('model-pill-dropdown'); const open=menu.classList.toggle('hidden'); this.setAttribute('aria-expanded',String(!open));">
+                                        <button id="active-model-pill" type="button" aria-haspopup="menu" aria-expanded="false" class="flex max-w-[220px] items-center gap-1 rounded-full border border-cyan-400/30 px-2 py-1 text-[11px] text-cyan-400 transition-all hover:border-cyan-400/60 hover:bg-cyan-400/10" onclick="event.stopPropagation(); const menu=document.getElementById('model-pill-dropdown'); const open=menu.classList.toggle('hidden'); this.setAttribute('aria-expanded',String(!open));">
                                             <span aria-hidden="true">✨</span><span id="active-model-name" class="truncate">Gemini 4 Hydrogen</span><span class="ml-1 opacity-50">▾</span>
                                         </button>
                                         <div id="model-pill-dropdown" role="menu" class="hidden absolute bottom-full right-0 z-[100] mb-1 rounded-lg border border-cyan-400/40 bg-gray-950 p-1 shadow-2xl shadow-black" style="max-height:60vh;overflow-y:auto;width:min(240px,calc(100vw - 24px));min-width:min(200px,calc(100vw - 24px));backdrop-filter:blur(20px);box-shadow:0 0 30px rgba(0,243,255,0.15),0 20px 60px rgba(0,0,0,0.9);">
-                                            <div class="text-[9px] text-gray-500 px-2 py-1 font-bold tracking-wider border-b border-cyan-400/10 mb-1">SELECT MODEL</div>
-                                            <div class="text-[8px] text-gray-600 px-2 py-0.5 font-bold tracking-wider">FAST</div>
-                                            <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[10px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="gemini">✨ Gemini 4 Hydrogen — Default</button>
-                                            <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[10px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="gemini-lite">✨ Gemini 3.5 Flash Lite</button>
-                                            <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[10px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="minimax">⚡ MiniMax M3.1 Flash — Fast</button>
-                                            <div class="text-[8px] text-gray-600 px-2 py-0.5 font-bold tracking-wider border-t border-gray-800 mt-0.5">REASONING</div>
-                                            <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[10px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="glm5">🧠 GLM-5.3 Flash</button>
-                                            <div class="text-[8px] text-gray-600 px-2 py-0.5 font-bold tracking-wider border-t border-gray-800 mt-0.5">IMAGE</div>
-                                            <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[10px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="flux">🎨 FLUX 3 Image Klein</button>
+                                            <div class="text-[10px] text-gray-500 px-3 py-1.5 font-bold tracking-wider border-b border-cyan-400/10 mb-1">SELECT MODEL</div>
+                                            <div class="text-[9px] text-gray-600 px-3 py-1 font-bold tracking-wider">FAST</div>
+                                            <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[11px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="gemini">✨ Gemini 4 Hydrogen — Default</button>
+                                            <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[11px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="gemini-lite">✨ Gemini 3.5 Flash Lite</button>
+                                            <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[11px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="minimax">⚡ MiniMax M3.1 Flash — Fast</button>
+                                            <div class="text-[9px] text-gray-600 px-3 py-1 font-bold tracking-wider border-t border-gray-800 mt-0.5">REASONING</div>
+                                            <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[11px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="glm5">🧠 GLM-5.3 Flash</button>
+                                            <div class="text-[9px] text-gray-600 px-3 py-1 font-bold tracking-wider border-t border-gray-800 mt-0.5">IMAGE</div>
+                                            <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[11px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="flux">🎨 FLUX 3 Image Klein</button>
                                         </div>
                                     </div>
                                 </div>
@@ -5164,6 +5168,7 @@ const VizBlocks = (() => {
             _pendingElementComment: null,
             artifactVersions: [],
             presentedFiles: [],
+            workspaceFiles: [],
             _presentingFileRows: new Map(),
             _streamPresentationFailures: new Map(),
             _streamPresentedFilePaths: [],
@@ -5193,6 +5198,7 @@ const VizBlocks = (() => {
             autoMemoryEnabled: false,
             selectedModel: 'gemini',
             customPrompt: '',
+            documentMode: null,
             workspaceId: null,
             // Use stored session ID or generate new one
             sessionId: (() => {
@@ -5228,6 +5234,41 @@ const VizBlocks = (() => {
             activeRunId: null,
             _responseToken: 0,
             _htmlWidgetFrames: new Map(),
+
+            setDocumentMode(type) {
+                const modes = {
+                    doc: 'Document',
+                    sheet: 'Spreadsheet',
+                    slides: 'Slides',
+                    board: 'Whiteboard',
+                    design: 'Design'
+                };
+                if (type !== null && !Object.prototype.hasOwnProperty.call(modes, type)) return false;
+
+                this.documentMode = type;
+                const tray = document.getElementById('document-mode-tray');
+                if (tray) {
+                    tray.replaceChildren();
+                    tray.hidden = !type;
+                    if (type) {
+                        const chip = document.createElement('span');
+                        chip.className = `document-mode-chip document-mode-chip-${type}`;
+                        const label = document.createElement('span');
+                        label.textContent = modes[type];
+                        const remove = document.createElement('button');
+                        remove.type = 'button';
+                        remove.className = 'document-mode-remove';
+                        remove.setAttribute('aria-label', `Remove ${modes[type]} mode`);
+                        remove.title = 'Remove document mode';
+                        remove.textContent = '×';
+                        remove.addEventListener('click', () => this.setDocumentMode(null));
+                        chip.append(label, remove);
+                        tray.append(chip);
+                        document.getElementById('chat-input')?.focus();
+                    }
+                }
+                return true;
+            },
 
             init() {
                 const input = document.getElementById('chat-input');
@@ -5298,12 +5339,7 @@ const VizBlocks = (() => {
 
                 // New conversation
                 newConvBtn?.addEventListener('click', () => {
-                    this._detachActiveResponse();
-                    this.clearChat();
-                    this.currentConversationId = null;
-                    this.conversationEnded = false;
-                    this.workspaceId = this.createWorkspaceId();
-                    this._persistActiveConversation();
+                    this.startNewConversation();
                     sidebar.classList.add('-translate-x-full');
                 });
 
@@ -6875,8 +6911,10 @@ const VizBlocks = (() => {
                 this._restoreTaskStateFromHistory();
                 this._discardArtifactsForMessages(discardedMessages, options.preserveEditErrorsFrom || []);
                 this._discardPresentedFilesForMessages(discardedMessages);
+                this._discardWorkspaceFilesForMessages(discardedMessages);
                 this._removeChatMessagesAfter(this.history.at(-1)?.id || null, discardedMessages);
                 this._renderPresentedFilesForHistory();
+                this._renderWorkspaceFileCardsForHistory();
                 this.saveConversation();
                 return discardedMessages;
             },
@@ -6913,6 +6951,7 @@ const VizBlocks = (() => {
                     history: this.history,
                     artifacts: this.artifactVersions.filter(item => item.conversationId === conversationId),
                     presentedFiles: this.presentedFiles,
+                    workspaceFiles: this.workspaceFiles,
                     pendingInlineComments: this.pendingInlineComments
                 };
 
@@ -7174,6 +7213,8 @@ const VizBlocks = (() => {
                 this._taskListUsedThisTurn = false;
                 this.artifactVersions = Array.isArray(conversation.artifacts) ? conversation.artifacts : [];
                 this.presentedFiles = Array.isArray(conversation.presentedFiles) ? conversation.presentedFiles : [];
+                this.workspaceFiles = Array.isArray(conversation.workspaceFiles) ? conversation.workspaceFiles : [];
+                this._restoreWorkspaceFilesFromHistory();
                 this._artifactEditErrors = [];
                 this._artifactDrafts = new Map();
                 this._artifactDraft = null;
@@ -7203,6 +7244,7 @@ const VizBlocks = (() => {
                         if (msg._partial) displayText += '\n\n_⏹️ Response was cut off before it finished._';
                         const files = msg.role === 'user' ? this._extractFilesFromMsg(msg) : null;
                         const msgDiv = msg._hidden ? this._renderHiddenTurn(msg) : this.addMessage(msg.role, displayText, msg.role === 'assistant', msg.id, files?.length ? files : null);
+                        if (msg.role === 'user' && msg.documentMode && msgDiv) this._renderDocumentModeChip(msgDiv, msg.documentMode);
                         if (msg.role === 'user' && msg._inlineComments?.length && msgDiv) this._renderSentInlineCommentChips(msgDiv, msg._inlineComments);
 
                         // Restore tool activity, explicitly presented files, and artifacts
@@ -7213,6 +7255,7 @@ const VizBlocks = (() => {
                             this._renderTaskList(msgDiv, msg._taskState, true);
                         }
                         if (msg.role === 'assistant' && msgDiv) this._renderPresentedFileCardsForMessage(msgDiv, msg.id);
+                        if (msg.role === 'assistant' && msgDiv) this._renderWorkspaceFileCardsForMessage(msgDiv, msg.id);
                         if (msg.role === 'assistant' && msg._artifactIds?.length && msgDiv) {
                             msg._artifactIds.forEach(id => this._renderArtifactCard(msgDiv, id));
                         }
@@ -7262,6 +7305,8 @@ const VizBlocks = (() => {
                     this._taskListUsedThisTurn = false;
                     this.artifactVersions = Array.isArray(lastConv.artifacts) ? lastConv.artifacts : [];
                     this.presentedFiles = Array.isArray(lastConv.presentedFiles) ? lastConv.presentedFiles : [];
+                    this.workspaceFiles = Array.isArray(lastConv.workspaceFiles) ? lastConv.workspaceFiles : [];
+                    this._restoreWorkspaceFilesFromHistory();
                     this._artifactEditErrors = [];
                     this._artifactDrafts = new Map();
                     this._artifactDraft = null;
@@ -7290,6 +7335,7 @@ const VizBlocks = (() => {
                             if (msg._partial) displayText += '\n\n_⏹️ Response was cut off before it finished._';
                             const files = msg.role === 'user' ? this._extractFilesFromMsg(msg) : null;
                             const msgDiv = msg._hidden ? this._renderHiddenTurn(msg) : this.addMessage(msg.role, displayText, msg.role === 'assistant', msg.id, files?.length ? files : null);
+                            if (msg.role === 'user' && msg.documentMode && msgDiv) this._renderDocumentModeChip(msgDiv, msg.documentMode);
                             if (msg.role === 'user' && msg._inlineComments?.length && msgDiv) this._renderSentInlineCommentChips(msgDiv, msg._inlineComments);
 
                             // Restore tool activity and explicitly presented files for AI messages
@@ -7300,6 +7346,7 @@ const VizBlocks = (() => {
                                 this._renderTaskList(msgDiv, msg._taskState, true);
                             }
                             if (msg.role === 'assistant' && msgDiv) this._renderPresentedFileCardsForMessage(msgDiv, msg.id);
+                            if (msg.role === 'assistant' && msgDiv) this._renderWorkspaceFileCardsForMessage(msgDiv, msg.id);
                             if (msg.role === 'assistant' && msg._artifactIds?.length && msgDiv) {
                                 msg._artifactIds.forEach(id => this._renderArtifactCard(msgDiv, id));
                             }
@@ -7318,6 +7365,7 @@ const VizBlocks = (() => {
                     this._taskListUsedThisTurn = false;
                     this.artifactVersions = [];
                     this.presentedFiles = [];
+                    this.workspaceFiles = [];
                     this._artifactEditErrors = [];
                     this._artifactDrafts = new Map();
                     this._artifactDraft = null;
@@ -7362,17 +7410,25 @@ const VizBlocks = (() => {
                     });
             },
 
-            clearChat() {
+            startNewConversation() {
+                window.Workspace?.close?.();
+                if (this.isTyping) this._detachActiveResponse();
+                if (this.history.length || this.pendingInlineComments.length) this.saveConversation(true);
+                this.clearChat({ preserveCurrent: true });
+                this.conversationEnded = false;
+            },
+
+            clearChat({ preserveCurrent = false } = {}) {
                 if (this.isTyping) this._detachActiveResponse();
                 const previousWorkspaceId = this.workspaceId;
                 const previousConversationId = this.currentConversationId;
-                if (previousWorkspaceId) {
+                if (!preserveCurrent && previousWorkspaceId) {
                     this._deleteWorkspace(previousWorkspaceId, previousConversationId || previousWorkspaceId);
                 }
                 const chat = document.getElementById('chat-history');
                 this._clearMathTypesettingIn(chat);
                 chat.innerHTML = '';
-                if (this.currentConversationId) {
+                if (!preserveCurrent && this.currentConversationId) {
                     try {
                         const conversations = JSON.parse(localStorage.getItem('aether-conversations') || '[]')
                             .filter(conversation => conversation.id !== this.currentConversationId);
@@ -7392,6 +7448,7 @@ const VizBlocks = (() => {
                 this._taskListUsedThisTurn = false;
                 this.artifactVersions = [];
                 this.presentedFiles = [];
+                this.workspaceFiles = [];
                 this._artifactEditErrors = [];
                 this._artifactDrafts = new Map();
                 this._artifactDraft = null;
@@ -8045,6 +8102,24 @@ const VizBlocks = (() => {
                 container.className = 'inline-comment-message-chips flex flex-wrap gap-1 mt-2';
                 this._renderInlineCommentChips(container, comments);
                 messageDiv.querySelector('.flex-1')?.appendChild(container);
+            },
+
+            _renderDocumentModeChip(messageDiv, type) {
+                const labels = {
+                    doc: 'Document',
+                    sheet: 'Spreadsheet',
+                    slides: 'Slides',
+                    board: 'Whiteboard',
+                    design: 'Design'
+                };
+                if (!messageDiv || !labels[type]) return;
+                const chip = document.createElement('span');
+                chip.className = `document-mode-chip document-mode-chip-${type} document-mode-sent`;
+                chip.textContent = labels[type];
+                chip.setAttribute('aria-label', `Output type: ${labels[type]}`);
+                const content = messageDiv.querySelector('.message-content');
+                if (content) content.insertAdjacentElement('afterend', chip);
+                else messageDiv.querySelector('.flex-1')?.appendChild(chip);
             },
 
             _renderInlineCommentsTray() {
@@ -8883,6 +8958,79 @@ const VizBlocks = (() => {
                     .forEach(file => this._renderPresentedFileCard(file));
             },
 
+            recordWorkspaceFile(file, created, messageDiv) {
+                if (!file?.id || !messageDiv) return;
+                const ownerMessageId = messageDiv.dataset.messageId || this._streamAiId;
+                if (!ownerMessageId) return;
+                if (!Array.isArray(this.workspaceFiles)) this.workspaceFiles = [];
+                const existing = this.workspaceFiles.find(item =>
+                    item.fileId === file.id && item.ownerMessageId === ownerMessageId
+                );
+                const record = {
+                    fileId: String(file.id),
+                    type: String(file.type || 'doc'),
+                    title: String(file.title || 'Untitled'),
+                    version: Number(file.version) || 1,
+                    created: Boolean(created),
+                    ownerMessageId: String(ownerMessageId)
+                };
+                if (existing) {
+                    Object.assign(existing, record, { created: existing.created || record.created });
+                } else {
+                    this.workspaceFiles.push(record);
+                }
+                this.saveConversation();
+            },
+
+            _restoreWorkspaceFilesFromHistory() {
+                const records = new Map((this.workspaceFiles || [])
+                    .filter(file => file?.fileId && file?.ownerMessageId)
+                    .map(file => [`${file.ownerMessageId}\u0000${file.fileId}`, file]));
+                for (const message of this.history) {
+                    if (message.role !== 'assistant' || !message.id || !Array.isArray(message._toolSteps)) continue;
+                    for (const step of message._toolSteps) {
+                        if (!['lib_create_file', 'lib_edit_file'].includes(step.tool) || typeof step.response !== 'string') continue;
+                        if (!step.response.trimStart().startsWith('{')) continue;
+                        let result;
+                        try {
+                            result = JSON.parse(step.response);
+                        } catch (error) {
+                            console.warn('[Chat] Could not restore a workspace file card from saved tool output:', error);
+                            continue;
+                        }
+                        const file = result?.file;
+                        if (!file?.id) continue;
+                        const key = `${message.id}\u0000${file.id}`;
+                        const previous = records.get(key);
+                        records.set(key, {
+                            fileId: String(file.id),
+                            type: String(file.type || previous?.type || 'doc'),
+                            title: String(file.title || previous?.title || 'Untitled'),
+                            version: Math.max(Number(previous?.version) || 0, Number(file.version) || 1),
+                            created: Boolean(previous?.created || step.tool === 'lib_create_file'),
+                            ownerMessageId: String(message.id)
+                        });
+                    }
+                }
+                this.workspaceFiles = [...records.values()];
+            },
+
+            _renderWorkspaceFileCardsForMessage(messageDiv, messageId) {
+                if (!messageDiv || !messageId) return;
+                this.workspaceFiles
+                    .filter(file => file.ownerMessageId === messageId)
+                    .forEach(file => window.Workspace?.renderFileCard?.(messageDiv, file));
+            },
+
+            _renderWorkspaceFileCardsForHistory() {
+                this.history.forEach(message => {
+                    if (message.role !== 'assistant') return;
+                    const messageDiv = [...document.querySelectorAll('.chat-message')]
+                        .find(element => element.dataset.messageId === message.id);
+                    this._renderWorkspaceFileCardsForMessage(messageDiv, message.id);
+                });
+            },
+
             _renderPresentedFilesForHistory() {
                 this.history.forEach(message => {
                     if (message.role !== 'assistant') return;
@@ -9081,6 +9229,11 @@ const VizBlocks = (() => {
                         return group;
                     })
                     .filter(group => group.versions.length);
+            },
+
+            _discardWorkspaceFilesForMessages(messages) {
+                const discardedIds = new Set(messages.map(message => message.id).filter(Boolean));
+                this.workspaceFiles = this.workspaceFiles.filter(file => !discardedIds.has(file.ownerMessageId));
             },
 
             // One history entry shape for finished and cut-off replies.
@@ -9432,6 +9585,7 @@ const VizBlocks = (() => {
                             take();
                             const input = document.getElementById('chat-input');
                             input.value = [item.text, input.value].filter(Boolean).join('\n');
+                            if (item.documentMode) this.setDocumentMode(item.documentMode);
                             input.dispatchEvent(new Event('input'));
                             input.focus();
                         },
@@ -9439,7 +9593,7 @@ const VizBlocks = (() => {
                             take();
                             if (this.isTyping) this.stopGeneration();
                             // Let the stopped run finish unwinding before the next one starts.
-                            setTimeout(() => this.send({ queued: item.text }), 0);
+                            setTimeout(() => this.send({ queued: item.text, documentMode: item.documentMode }), 0);
                         },
                         'Remove': take
                     };
@@ -9463,7 +9617,7 @@ const VizBlocks = (() => {
                     if (index < 0) return;
                     const [next] = this._queue.splice(index, 1);
                     this._renderQueue();
-                    this.send({ queued: next.text });
+                    this.send({ queued: next.text, documentMode: next.documentMode });
                 }, 0);
             },
 
@@ -9479,7 +9633,8 @@ const VizBlocks = (() => {
                 if (this.isTyping && !direct) {
                     const text = input.value.trim();
                     if (!text) return;
-                    this._queue.push({ text, workspaceId: this.workspaceId });
+                    this._queue.push({ text, documentMode: this.documentMode, workspaceId: this.workspaceId });
+                    this.setDocumentMode(null);
                     input.value = '';
                     input.dispatchEvent(new Event('input'));
                     this._renderQueue();
@@ -9490,12 +9645,13 @@ const VizBlocks = (() => {
                 );
                 if (this._editingPastedTextId && !editedPastedText) this._editingPastedTextId = null;
                 if (editedPastedText) editedPastedText.data = input.value;
+                const documentMode = queued ? request?.documentMode || null : (!direct ? this.documentMode : null);
                 let message = ask ? `Answer to "${ask.question}": ${ask.askAnswer}`
                     : queued ? queued : editedPastedText ? '' : input.value.trim();
                 const inlineComments = direct ? [] : this.pendingInlineComments.slice(0, 20);
                 const hidden = Boolean(ask) || (!message && !this.pendingFiles.length && inlineComments.length > 0);
                 if (this.isTyping) {
-                    if (queued) this._queue.unshift({ text: queued, workspaceId: this.workspaceId });
+                    if (queued) this._queue.unshift({ text: queued, documentMode: request?.documentMode || null, workspaceId: this.workspaceId });
                     return;
                 }
 
@@ -9618,11 +9774,13 @@ const VizBlocks = (() => {
                 const turn = {
                     role: 'user', content: contentForAPI, contentString: message,
                     _inlineComments: inlineComments, id: messageId,
+                    documentMode: documentMode || undefined,
                     ...(hidden && { _hidden: true }),
                     ...(ask && { _askQuestion: ask.question, _askAnswer: ask.askAnswer })
                 };
                 if (!hidden) {
                     const userMessageDiv = this.addMessage('user', message, false, messageId, fileDataForDisplay);
+                    if (documentMode) this._renderDocumentModeChip(userMessageDiv, documentMode);
                     this._renderSentInlineCommentChips(userMessageDiv, inlineComments);
                 } else if (!ask) {
                     this._renderHiddenTurn(turn);
@@ -9642,6 +9800,7 @@ const VizBlocks = (() => {
                     input.style.height = '60px';
                     document.getElementById('char-count').textContent = '0/8192';
                     this.clearPendingFiles();
+                    this.setDocumentMode(null);
                 }
 
                 // Add to history
@@ -9674,7 +9833,7 @@ const VizBlocks = (() => {
 
                 let preserveActiveRun = false;
                 try {
-                    if (this.streamingEnabled) {
+                    if (this.streamingEnabled || documentMode) {
                         // Use streaming response
                         await this.handleStreamingResponse(aiId, null, responseToken);
                     } else {
@@ -10306,6 +10465,7 @@ const VizBlocks = (() => {
                         this._renderTaskList(msgDiv, msg._taskState, true);
                     }
                     if (msg.role === 'assistant' && msgDiv) this._renderPresentedFileCardsForMessage(msgDiv, msg.id);
+                    if (msg.role === 'assistant' && msgDiv) this._renderWorkspaceFileCardsForMessage(msgDiv, msg.id);
                     if (msg.role === 'assistant' && msg._artifactIds?.length && msgDiv) {
                         msg._artifactIds.forEach(id => this._renderArtifactCard(msgDiv, id));
                     }
@@ -11362,6 +11522,9 @@ Please provide a detailed, well-structured response that directly addresses this
                                         last.error = json.result?.error
                                             || (presentationErrors.length ? presentationErrors.map(item => item.error).join('; ') : null)
                                             || (commandFailed ? `Command exited with code ${json.result.exit_code}` : null);
+                                        if (json.result?.error && json.tool === 'lib_create_file') {
+                                            last.title = `Failed to create file${last.arg ? ` ${last.arg}` : ''}`;
+                                        }
                                         if (['read_file', 'write_file', 'edit_file', 'delete_file'].includes(json.tool) && !last.error) {
                                             last.path = json.result?.path || last.path;
                                         }
@@ -11400,6 +11563,9 @@ Please provide a detailed, well-structured response that directly addresses this
                                     }
                                     // Workspace file cards + live editor sync for AI file edits.
                                     if (['lib_create_file', 'lib_edit_file'].includes(json.tool)) {
+                                        if (json.result?.file) {
+                                            this.recordWorkspaceFile(json.result.file, json.tool === 'lib_create_file', messageDiv);
+                                        }
                                         try {
                                             window.Workspace?.handleToolResult(json.id, json.tool, json.result, messageDiv);
                                         } catch (e) { console.error('[Workspace] tool result hook failed:', e); }
@@ -14210,6 +14376,58 @@ Please provide a detailed, well-structured response that directly addresses this
             margin-top: 0 !important;
             margin-bottom: 0 !important;
             z-index: 9999 !important;
+        }
+        #plus-menu-btn,
+        #magic-prompt-floating,
+        #voice-input,
+        #web-search-toggle,
+        #active-model-pill {
+            align-items: center !important;
+            min-height: 34px !important;
+            height: 34px !important;
+            box-sizing: border-box !important;
+        }
+        #voice-input:not(.hidden) { display: inline-flex !important; }
+        #plus-menu-btn,
+        #voice-input {
+            width: 34px !important;
+            min-width: 34px !important;
+            justify-content: center !important;
+            padding: 0 !important;
+            border: 1px solid #4a4a4a !important;
+            border-radius: 10px !important;
+            background: #333 !important;
+        }
+        #plus-menu-btn:hover,
+        #voice-input:hover {
+            color: #f4f4f5 !important;
+            background: #3b3b3b !important;
+        }
+        #magic-prompt-floating {
+            justify-content: center !important;
+            padding: 0 12px !important;
+            border: 1px solid #4a4a4a !important;
+            border-radius: 999px !important;
+            background: #333 !important;
+            font-size: 12px !important;
+        }
+        #web-search-toggle {
+            justify-content: center !important;
+            padding: 0 12px !important;
+            font-size: 12px !important;
+        }
+        #active-model-pill {
+            max-width: 240px !important;
+            padding: 0 12px !important;
+            font-size: 12px !important;
+        }
+        #model-pill-dropdown .model-quick-btn {
+            display: flex !important;
+            align-items: center !important;
+            min-height: 34px !important;
+            padding: 6px 10px !important;
+            font-size: 11px !important;
+            line-height: 1.3 !important;
         }
 
         /* Floating input gradient with glassmorphism */

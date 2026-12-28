@@ -17,7 +17,12 @@ function el(tag, options = {}, children = []) {
     if (options.text !== undefined) node.textContent = options.text;
     if (options.title) node.title = options.title;
     for (const child of children) node.appendChild(child);
-    if (typeof options.onClick === 'function') node.addEventListener('click', event => { event.preventDefault(); options.onClick(); });
+    if (typeof options.onClick === 'function') {
+        node.addEventListener('click', event => {
+            event.preventDefault();
+            options.onClick();
+        });
+    }
     return node;
 }
 
@@ -34,10 +39,46 @@ const DEFAULT_SYSTEM = {
     spacing: 16
 };
 
+function safeCssColor(raw, fallback) {
+    const val = String(raw || '').trim();
+    if (/^#[0-9a-fA-F]{3,8}$/.test(val)) return val;
+    if (/^rgba?\([^)]+\)$/.test(val)) return val;
+    return fallback;
+}
+
+function safeCssFont(raw, fallback) {
+    const val = String(raw || '').trim();
+    if (!val || /[;{}<>]/.test(val)) return fallback;
+    return val;
+}
+
+function safePx(raw, fallback) {
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 && n <= 200 ? n : fallback;
+}
+
+function escapeHtml(text) {
+    return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
 function systemCss(system) {
-    return `:root { --sp: ${system.primary}; --ss: ${system.secondary}; --sb: ${system.background};
-        --ssr: ${system.surface}; --st: ${system.text}; --sf: ${system.font}; --shf: ${system.headingFont};
-        --sr: ${system.radius}px; --sg: ${system.spacing}px; }
+    const sp = safeCssColor(system.primary, DEFAULT_SYSTEM.primary);
+    const ss = safeCssColor(system.secondary, DEFAULT_SYSTEM.secondary);
+    const sb = safeCssColor(system.background, DEFAULT_SYSTEM.background);
+    const ssr = safeCssColor(system.surface, DEFAULT_SYSTEM.surface);
+    const st = safeCssColor(system.text, DEFAULT_SYSTEM.text);
+    const sf = safeCssFont(system.font, DEFAULT_SYSTEM.font);
+    const shf = safeCssFont(system.headingFont, DEFAULT_SYSTEM.headingFont);
+    const sr = safePx(system.radius, DEFAULT_SYSTEM.radius);
+    const sg = safePx(system.spacing, DEFAULT_SYSTEM.spacing);
+
+    return `:root { --sp: ${sp}; --ss: ${ss}; --sb: ${sb};
+        --ssr: ${ssr}; --st: ${st}; --sf: ${sf}; --shf: ${shf};
+        --sr: ${sr}px; --sg: ${sg}px; }
         body { margin: 0; background: var(--sb); color: var(--st); font-family: var(--sf); line-height: 1.55; }
         h1, h2, h3 { font-family: var(--shf); color: var(--st); margin: 0 0 .5em; }
         h1 { font-size: 36px; } h2 { font-size: 28px; } h3 { font-size: 22px; }
@@ -97,6 +138,15 @@ function treeToComponents(tree) {
     }));
 }
 
+const BLOCK_DEFS = [
+    { id: 'section', label: 'Section', attributes: { class: 'gjs-block-section' }, content: { type: 'default', tagName: 'section', style: { padding: 'var(--sg) 0' }, components: [{ type: 'textnode', content: 'New section' }] } },
+    { id: 'heading', label: 'Heading', attributes: { class: 'gjs-block-section' }, content: { type: 'text', tagName: 'h2', components: [{ type: 'textnode', content: 'Heading' }] } },
+    { id: 'paragraph', label: 'Text', attributes: { class: 'gjs-block-section' }, content: { type: 'text', tagName: 'p', components: [{ type: 'textnode', content: 'A paragraph of text.' }] } },
+    { id: 'button', label: 'Button', attributes: { class: 'gjs-block-section' }, content: { type: 'text', tagName: 'button', style: { 'background-color': 'var(--sp)', color: '#ffffff', border: 'none', padding: '10px 18px', 'border-radius': 'var(--sr)', 'font-size': '15px' }, components: [{ type: 'textnode', content: 'Click me' }] } },
+    { id: 'image', label: 'Image', attributes: { class: 'gjs-block-section' }, content: { type: 'image', tagName: 'img', attributes: { src: '' }, style: { 'max-width': '100%' } } },
+    { id: 'divider', label: 'Divider', attributes: { class: 'gjs-block-section' }, content: { type: 'default', tagName: 'hr', style: { border: 'none', 'border-top': '1px solid #ddd', margin: 'var(--sg) 0' } } }
+];
+
 function createDesignEditor({ container, file, ctx }) {
     injectStyles();
     container.replaceChildren();
@@ -108,13 +158,15 @@ function createDesignEditor({ container, file, ctx }) {
     root.append(tools, body);
     container.appendChild(root);
 
+    let destroyed = false;
     let system = DEFAULT_SYSTEM;
-    let editor = null;
+    let systemsCache = [];
+    let currentThemeName = file.content?.theme || null;
     let aiSnapshot = null;
 
     // ── Init GrapesJS ───────────────────────────────────────────────────────
 
-    editor = grapesjs.init({
+    const editor = grapesjs.init({
         container: editorHost,
         height: '100%',
         fromElement: false,
@@ -128,16 +180,7 @@ function createDesignEditor({ container, file, ctx }) {
                 { name: 'Mobile', width: '390px', widthMedia: '480px' }
             ]
         },
-        blockManager: {
-            blocks: [
-                { id: 'section', label: 'Section', attributes: { class: 'gjs-block-section' }, content: { type: 'section', tagName: 'section', style: { padding: 'var(--sg) 0' }, components: [{ type: 'textnode', content: 'New section' }] } },
-                { id: 'heading', label: 'Heading', content: { type: 'heading', tagName: 'h2', components: [{ type: 'textnode', content: 'Heading' }] } },
-                { id: 'paragraph', label: 'Text', content: { type: 'paragraph', tagName: 'p', components: [{ type: 'textnode', content: 'A paragraph of text.' }] } },
-                { id: 'button', label: 'Button', content: { type: 'button', tagName: 'button', style: { 'background-color': 'var(--sp)', color: '#ffffff', border: 'none', padding: '10px 18px', 'border-radius': 'var(--sr)', 'font-size': '15px' }, components: [{ type: 'textnode', content: 'Click me' }] } },
-                { id: 'image', label: 'Image', content: { type: 'image', tagName: 'img', attributes: { src: '' }, style: { 'max-width': '100%' } } },
-                { id: 'divider', label: 'Divider', content: { type: 'divider', tagName: 'hr', style: { border: 'none', 'border-top': '1px solid #ddd', margin: 'var(--sg) 0' } } }
-            ]
-        },
+        blockManager: { blocks: BLOCK_DEFS },
         styleManager: {
             sectors: [
                 { name: 'Dimension', buildProps: ['width', 'min-width', 'max-width', 'height', 'padding', 'margin'] },
@@ -153,21 +196,7 @@ function createDesignEditor({ container, file, ctx }) {
 
     const initialChildren = treeToComponents(file.content);
     if (initialChildren.length) editor.setComponents(initialChildren);
-    // Open the blocks panel by default so the palette is visible immediately.
     try { editor.runCommand('core:open-blocks'); } catch { /* cosmetic */ }
-
-    // Block palette (API registration; covers all GrapesJS versions).
-    const blocks = [
-        ['section', 'Section', { type: 'default', tagName: 'section', style: { padding: 'var(--sg) 0' }, components: [{ type: 'textnode', content: 'New section' }] }],
-        ['heading', 'Heading', { type: 'text', tagName: 'h2', components: [{ type: 'textnode', content: 'Heading' }] }],
-        ['paragraph', 'Text', { type: 'text', tagName: 'p', components: [{ type: 'textnode', content: 'A paragraph of text.' }] }],
-        ['button', 'Button', { type: 'text', tagName: 'button', style: { 'background-color': 'var(--sp)', color: '#ffffff', border: 'none', padding: '10px 18px', 'border-radius': 'var(--sr)', 'font-size': '15px' }, components: [{ type: 'textnode', content: 'Click me' }] }],
-        ['image', 'Image', { type: 'image', tagName: 'img', attributes: { src: '' }, style: { 'max-width': '100%' } }],
-        ['divider', 'Divider', { type: 'default', tagName: 'hr', style: { border: 'none', 'border-top': '1px solid #ddd', margin: 'var(--sg) 0' } }]
-    ];
-    for (const [id, label, content] of blocks) {
-        editor.BlockManager.add(id, { label, content, attributes: { class: 'gjs-block-section' } });
-    }
 
     // ── Toolbar ────────────────────────────────────────────────────────────
 
@@ -191,6 +220,12 @@ function createDesignEditor({ container, file, ctx }) {
         mkBtn('Undo AI edit', 'Revert the last AI edit', () => undoAiEdit(), 'accent')
     );
 
+    const undoBtn = tools.querySelector('.design-btn.accent');
+    function renderStatus() {
+        undoBtn.style.display = aiSnapshot ? '' : 'none';
+    }
+    renderStatus();
+
     function exportHTML() {
         const css = editor.getCss();
         const html = editor.getHtml();
@@ -199,7 +234,7 @@ function createDesignEditor({ container, file, ctx }) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${String(file.title || 'Design').replace(/[<>&]/g, '')}</title>
+<title>${escapeHtml(file.title || 'Design')}</title>
 <style>${systemCss(system)}</style>
 <style>${css}</style>
 </head>
@@ -225,25 +260,36 @@ ${html}
         ctx.askAI(`<${tag}> ${text}`);
     }
 
-    function undoAiEdit() {
-        if (!aiSnapshot) { ctx.toast('No AI edit to undo.'); return; }
-        editor.setComponents(treeToComponents(aiSnapshot));
-        aiSnapshot = null;
-        ctx.onChanged();
-        renderStatus();
+    function treeFromEditor() {
+        const wrapper = editor.DomComponents.getWrapper();
+        const json = JSON.parse(JSON.stringify(wrapper.toJSON()));
+        const children = Array.isArray(json.components) ? json.components : [];
+        return {
+            format: 'grapesjs',
+            pages: [{ id: 'page-1', component: { type: 'wrapper', components: children }, styles: {} }],
+            theme: currentThemeName
+        };
     }
 
-    const undoBtn = tools.querySelector('.design-btn.accent');
-    function renderStatus() {
-        undoBtn.style.display = aiSnapshot ? '' : 'none';
+    function undoAiEdit() {
+        if (!aiSnapshot) { ctx.toast('No AI edit to undo.'); return; }
+        const prev = aiSnapshot;
+        aiSnapshot = null;
+        editor.setComponents(treeToComponents(prev));
+        currentThemeName = prev.theme || null;
+        themeSelect.value = currentThemeName || '';
+        applyThemeByName(currentThemeName || '', { notify: false });
+        renderStatus();
+        ctx.onChanged();
     }
-    renderStatus();
 
     // ── Design system application ──────────────────────────────────────────
 
     function applySystemToCanvas() {
+        if (destroyed) return;
         try {
-            const head = editor.Canvas.getDocument().head;
+            const head = editor.Canvas.getDocument()?.head;
+            if (!head) return;
             let style = head.querySelector('#design-system-style');
             if (!style) {
                 style = editor.Canvas.getDocument().createElement('style');
@@ -256,95 +302,100 @@ ${html}
         }
     }
 
+    function populateThemeSelect(systems) {
+        themeSelect.replaceChildren();
+        const defaultOption = el('option', { text: DEFAULT_SYSTEM.name });
+        defaultOption.value = '';
+        themeSelect.appendChild(defaultOption);
+        for (const sys of systems) {
+            const option = el('option', { text: sys.name });
+            option.value = sys.name;
+            themeSelect.appendChild(option);
+        }
+        const match = systems.find(s => s.name === currentThemeName);
+        system = match ? { ...DEFAULT_SYSTEM, ...match } : DEFAULT_SYSTEM;
+        themeSelect.value = match ? match.name : '';
+    }
+
+    async function fetchSystems() {
+        const response = await fetch('/api/store/settings');
+        const data = await response.json();
+        const setting = data.settings?.['aether-design-systems'];
+        return Array.isArray(setting?.systems) ? setting.systems : [];
+    }
+
     async function loadSystems() {
         try {
-            const response = await fetch('/api/store/settings');
-            const data = await response.json();
-            const setting = data.settings?.['aether-design-systems'];
-            const systems = Array.isArray(setting?.systems) ? setting.systems : [];
-            themeSelect.replaceChildren();
-            const defaultOption = el('option', { text: DEFAULT_SYSTEM.name });
-            defaultOption.value = '';
-            themeSelect.appendChild(defaultOption);
-            for (const sys of systems) {
-                const option = el('option', { text: sys.name });
-                option.value = sys.name;
-                themeSelect.appendChild(option);
-            }
-            const savedName = file.content?.theme;
-            const match = systems.find(s => s.name === savedName);
-            system = match || DEFAULT_SYSTEM;
-            themeSelect.value = match ? match.name : '';
+            const systems = await fetchSystems();
+            if (destroyed) return;
+            systemsCache = systems;
+            populateThemeSelect(systems);
             applySystemToCanvas();
-        } catch { themeSelect.value = ''; }
+        } catch {
+            if (!destroyed) themeSelect.value = '';
+        }
     }
     loadSystems();
 
-    themeSelect.addEventListener('change', () => {
-        const name = themeSelect.value;
-        if (file.content?.theme) {
-            // content setter below
-        }
-        applyThemeByName(name);
-    });
-
-    let currentThemeName = null;
-    async function applyThemeByName(name) {
+    async function applyThemeByName(name, { notify = true } = {}) {
         if (!name) {
             system = DEFAULT_SYSTEM;
             currentThemeName = null;
         } else {
-            try {
-                const response = await fetch('/api/store/settings');
-                const data = await response.json();
-                const setting = data.settings?.['aether-design-systems'];
-                const match = (setting?.systems || []).find(s => s.name === name);
-                if (match) {
-                    system = { ...DEFAULT_SYSTEM, ...match };
-                    currentThemeName = name;
-                }
-            } catch { /* keep current */ }
+            let match = systemsCache.find(s => s.name === name);
+            if (!match) {
+                try {
+                    const systems = await fetchSystems();
+                    if (destroyed) return;
+                    systemsCache = systems;
+                    match = systems.find(s => s.name === name);
+                } catch { /* keep current */ }
+            }
+            if (match) {
+                system = { ...DEFAULT_SYSTEM, ...match };
+                currentThemeName = name;
+            }
         }
         applySystemToCanvas();
-        ctx.onChanged();
+        if (notify) ctx.onChanged();
     }
+
+    themeSelect.addEventListener('change', () => {
+        applyThemeByName(themeSelect.value, { notify: true });
+    });
 
     // ── Canvas ready: apply system CSS once the iframe exists ───────────────
 
+    let pollStopTimer = null;
     const canvasPoll = setInterval(() => {
+        if (destroyed) {
+            clearInterval(canvasPoll);
+            return;
+        }
         try {
             if (editor.Canvas.getDocument()?.head) {
                 applySystemToCanvas();
                 clearInterval(canvasPoll);
+                clearTimeout(pollStopTimer);
             }
         } catch { /* not ready */ }
     }, 300);
-    setTimeout(() => clearInterval(canvasPoll), 10000);
+    pollStopTimer = setTimeout(() => clearInterval(canvasPoll), 10000);
 
     // ── Change tracking (autosave) ─────────────────────────────────────────
 
-    editor.on('update', () => ctx.onChanged());
-    editor.on('change:selectedComponent', () => ctx.onChanged());
-
-    function treeFromEditor() {
-        const wrapper = editor.DomComponents.getWrapper();
-        const json = JSON.parse(JSON.stringify(wrapper.toJSON()));
-        const children = Array.isArray(json.components) ? json.components : [];
-        return {
-            format: 'grapesjs',
-            pages: [{ id: 'page-1', component: { type: 'wrapper', components: children }, styles: {} }],
-            theme: currentThemeName
-        };
-    }
+    editor.on('update', () => {
+        if (!destroyed) ctx.onChanged();
+    });
 
     function findComponentById(id) {
         let found = null;
-        (editor.DomComponents.getComponents()).forEach(component => walk(component));
         function walk(component) {
             if (found || !component) return;
             if (component.getId() === id) { found = component; return; }
             component.components().forEach(child => walk(child));
         }
+        editor.DomComponents.getComponents().forEach(component => walk(component));
         return found;
     }
 
@@ -355,12 +406,11 @@ ${html}
         applyEdit(content) {
             try {
                 aiSnapshot = treeFromEditor();
-                const children = treeToComponents(content);
-                editor.setComponents(children);
+                editor.setComponents(treeToComponents(content));
                 if (content.theme !== undefined) {
                     currentThemeName = content.theme || null;
-                    themeSelect.value = content.theme || '';
-                    applyThemeByName(content.theme || '');
+                    themeSelect.value = currentThemeName || '';
+                    applyThemeByName(currentThemeName || '', { notify: false });
                 }
                 renderStatus();
                 ctx.onChanged();
@@ -376,18 +426,22 @@ ${html}
             if (!ids.length) return;
             for (const id of ids) {
                 const component = findComponentById(id);
-                const view = component?.getView?.();
-                if (view) {
-                    view.classList.add('design-flash');
-                    setTimeout(() => view.classList.remove('design-flash'), 2000);
-                    view.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                const elNode = component?.getView?.()?.el;
+                if (elNode) {
+                    elNode.classList.add('design-flash');
+                    setTimeout(() => elNode.classList.remove('design-flash'), 2000);
+                    elNode.scrollIntoView({ block: 'center', behavior: 'smooth' });
                     editor.select(component);
                 }
             }
         },
-        focus() { editorHost.focus?.(); },
+        focus() {
+            editorHost.focus?.();
+        },
         destroy() {
+            destroyed = true;
             clearInterval(canvasPoll);
+            clearTimeout(pollStopTimer);
             try { editor.destroy(); } catch { /* best effort */ }
         }
     };
