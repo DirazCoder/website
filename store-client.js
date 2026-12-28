@@ -17,7 +17,9 @@
 (function ServerStoreInit() {
     const CHAT_KEY = 'aether-conversations';
     // Device-specific or run-state keys that must not be treated as settings.
-    const NON_SETTING_KEYS = new Set(['aether-conversations', 'aether-active-chat-run', 'aether-session-id']);
+    const NON_SETTING_KEYS = new Set([
+        'aether-custom-models', // an array owned by custom-models.js; mirroring it would stringify it
+        'aether-conversations', 'aether-active-chat-run', 'aether-session-id']);
 
     function readLocalChats() {
         try { return JSON.parse(localStorage.getItem(CHAT_KEY) || '[]') || []; } catch { return []; }

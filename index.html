@@ -30,6 +30,7 @@
     <script src="upload.js"></script>
     <script src="screenshot.js"></script>
     <script src="design.js"></script>
+    <script src="custom-models.js"></script>
     <script src="plugins.js"></script>
     <script src="weather-cards.js"></script>
     <script src="cards.js"></script>
@@ -3894,10 +3895,11 @@ const VizBlocks = (() => {
                                         <button id="active-model-pill" type="button" aria-haspopup="menu" aria-expanded="false" class="flex max-w-[190px] items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-400/5 px-2 py-1 text-[10px] text-cyan-400 transition-all hover:border-cyan-400/60 hover:bg-cyan-400/10" onclick="event.stopPropagation(); const menu=document.getElementById('model-pill-dropdown'); const open=menu.classList.toggle('hidden'); this.setAttribute('aria-expanded',String(!open));">
                                             <span aria-hidden="true">✨</span><span id="active-model-name" class="truncate">Gemini 4 Hydrogen</span><span class="ml-1 opacity-50">▾</span>
                                         </button>
-                                        <div id="model-pill-dropdown" role="menu" class="hidden absolute bottom-full right-0 z-[100] mb-1 rounded-lg border border-cyan-400/40 bg-gray-950 p-1 shadow-2xl shadow-black" style="width:min(240px,calc(100vw - 24px));min-width:min(200px,calc(100vw - 24px));backdrop-filter:blur(20px);box-shadow:0 0 30px rgba(0,243,255,0.15),0 20px 60px rgba(0,0,0,0.9);">
+                                        <div id="model-pill-dropdown" role="menu" class="hidden absolute bottom-full right-0 z-[100] mb-1 rounded-lg border border-cyan-400/40 bg-gray-950 p-1 shadow-2xl shadow-black" style="max-height:60vh;overflow-y:auto;width:min(240px,calc(100vw - 24px));min-width:min(200px,calc(100vw - 24px));backdrop-filter:blur(20px);box-shadow:0 0 30px rgba(0,243,255,0.15),0 20px 60px rgba(0,0,0,0.9);">
                                             <div class="text-[9px] text-gray-500 px-2 py-1 font-bold tracking-wider border-b border-cyan-400/10 mb-1">SELECT MODEL</div>
                                             <div class="text-[8px] text-gray-600 px-2 py-0.5 font-bold tracking-wider">FAST</div>
                                             <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[10px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="gemini">✨ Gemini 4 Hydrogen — Default</button>
+                                            <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[10px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="gemini-lite">✨ Gemini 3.5 Flash Lite</button>
                                             <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[10px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="minimax">⚡ MiniMax M3.1 Flash — Fast</button>
                                             <div class="text-[8px] text-gray-600 px-2 py-0.5 font-bold tracking-wider border-t border-gray-800 mt-0.5">REASONING</div>
                                             <button type="button" role="menuitem" class="model-quick-btn w-full text-left text-[10px] px-2 py-1.5 text-gray-300 hover:bg-cyan-400/10 hover:text-cyan-400 rounded transition-colors" data-model="glm5">🧠 GLM-5.3 Flash</button>
@@ -4012,11 +4014,21 @@ const VizBlocks = (() => {
                         <label for="model-selector" class="mb-2 block text-sm font-medium">AI model</label>
                         <select id="model-selector" aria-describedby="model-info-badge">
                             <option value="gemini">Gemini 4 Hydrogen</option>
+                            <option value="gemini-lite">Gemini 3.5 Flash Lite</option>
                             <option value="minimax">MiniMax M3.1 Flash</option>
                             <option value="glm5">GLM-5.3 Flash</option>
                             <option value="flux">FLUX 3 Image Klein</option>
                         </select>
                         <p id="model-info-badge" class="mt-3 text-sm text-gray-400">Gemini 4 Hydrogen — Google AI model.</p>
+                        <div class="mt-3">
+                            <h4 class="mb-2 text-sm font-medium">Custom Models</h4>
+                            <ul id="custom-model-list"></ul>
+                            <input id="custom-model-name" class="w-full mb-2 bg-black/50 border border-gray-700 rounded p-2 text-sm" maxlength="40" placeholder="Display name" aria-label="Display name">
+                            <input id="custom-model-id" class="w-full mb-2 bg-black/50 border border-gray-700 rounded p-2 text-sm" maxlength="128" placeholder="Model ID, e.g. vendor/model-name" aria-label="Model ID">
+                            <select id="custom-model-provider" aria-label="Provider"><option value="google">Google</option><option value="nvidia">NVIDIA</option></select>
+                            <button type="button" id="custom-model-add" class="mt-2 px-3 py-1 text-sm border border-gray-700 rounded">Add model</button>
+                            <p id="custom-model-status" role="status" class="text-xs text-gray-400 mt-1"></p>
+                        </div>
                         <div class="mt-3">
                             <label class="profile-row">Stream responses<input type="checkbox" id="streaming-toggle" checked></label>
                             <label class="profile-row">Smooth character-by-character rendering<input type="checkbox" id="typewriter-toggle"></label>
@@ -4241,6 +4253,7 @@ const VizBlocks = (() => {
                         <p class="text-xs text-gray-500 mb-3">Select the AI model for COMMS interface</p>
                         <select id="legacy-model-selector" class="w-full bg-black/50 border border-cyan-400/30 rounded p-2 text-sm text-cyan-400 focus:border-cyan-400 focus:outline-none">
                             <option value="gemini">✨ Gemini 4 Hydrogen (Default)</option>
+                            <option value="gemini-lite">✨ Gemini 3.5 Flash Lite</option>
                             <option value="minimax">⚡ MiniMax M3.1 Flash (Fast)</option>
                             <option value="glm5">🧠 GLM-5.3 Flash (Reasoning)</option>
                             <option value="flux">🎨 FLUX 3 Image Klein (Image Generation)</option>
@@ -5332,6 +5345,7 @@ const VizBlocks = (() => {
                 // Model info descriptions
                 const modelInfoMap = {
                     'gemini': '✨ Gemini 4 Hydrogen — Google AI model. Configure GEMINI_API_KEY in keys.env.',
+                    'gemini-lite': '✨ Gemini 3.5 Flash Lite — Google AI model. Configure GEMINI_API_KEY in keys.env.',
                     'minimax': '⚡ MiniMax M3.1 Flash — Fast general-purpose model, great for conversation.',
                     'glm5': '🧠 GLM-5.3 Flash — Fast reasoning model.',
                     'flux': '🎨 FLUX 3 Image Klein — Image generation and editing model.'
@@ -5354,19 +5368,20 @@ const VizBlocks = (() => {
                     if (aiStatusText) {
                         const modelNames = {
                             'gemini': 'Gemini 4 Hydrogen',
+                            'gemini-lite': 'Gemini 3.5 Flash Lite',
                             'minimax': 'MiniMax M3.1 Flash',
                             'glm5': 'GLM-5.3 Flash',
                             'flux': 'FLUX 3 Image Klein'
                         };
-                        const modelName = modelNames[this.selectedModel] || 'AI Ready';
+                        const modelName = modelNames[this.selectedModel] || modelSelector?.selectedOptions[0]?.textContent || 'AI Ready';
                         const webStatus = this.webSearchEnabled ? ' • Web Search ON' : '';
                         aiStatusText.textContent = `${modelName}${webStatus}`;
                     }
                     // Update active model pill in COMMS header
                     const pillName = document.getElementById('active-model-name');
                     if (pillName) {
-                        const shortNames = { 'gemini':'Gemini 4 Hydrogen ✨','minimax':'MiniMax M3.1 Flash','glm5':'GLM-5.3 Flash 🧠','flux':'FLUX 3 🎨' };
-                        pillName.textContent = shortNames[this.selectedModel] || this.selectedModel;
+                        const shortNames = { 'gemini':'Gemini 4 Hydrogen ✨','gemini-lite':'Gemini 3.5 Flash Lite ✨','minimax':'MiniMax M3.1 Flash','glm5':'GLM-5.3 Flash 🧠','flux':'FLUX 3 🎨' };
+                        pillName.textContent = shortNames[this.selectedModel] || modelSelector?.selectedOptions[0]?.textContent || this.selectedModel;
                     }
                 };
 
@@ -5390,7 +5405,7 @@ const VizBlocks = (() => {
                         if (savedModel && modelSelector.querySelector(`option[value="${savedModel}"]`)) {
                             this.selectedModel = savedModel;
                             modelSelector.value = savedModel;
-                        } else if (savedModel) {
+                        } else if (savedModel && !savedModel.startsWith('custom-')) {
                             localStorage.setItem('aether-model', this.selectedModel);
                         }
                     } catch(e) {}
@@ -5416,14 +5431,14 @@ const VizBlocks = (() => {
                 updateAIStatus();
 
                 // Real-time context window indicator
-                const MODEL_CTX_MAX = { gemini:32768, minimax:40000, glm5:205000 };
+                const MODEL_CTX_MAX = { gemini:32768, 'gemini-lite':32768, minimax:40000, glm5:205000 };
                 const DEFAULT_SYSTEM_OVERHEAD = 500;
                 const updateCtxIndicator = () => {
                     const indicator = document.getElementById('ctx-indicator');
                     const bar = document.getElementById('ctx-bar');
                     const label = document.getElementById('ctx-label');
                     if (!indicator) return;
-                    const maxTok = MODEL_CTX_MAX[Comms.selectedModel] || 8192;
+                    const maxTok = MODEL_CTX_MAX[Comms.selectedModel] || (Comms.selectedModel.startsWith('custom-') ? 32000 : 8192);
                     const estimatedTokens = (Comms.history || []).reduce((total, message) => {
                         const content = message.content;
                         if (typeof content === 'string') return total + content.length / 4;

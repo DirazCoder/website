@@ -89,6 +89,7 @@ process.on('unhandledRejection', (reason, promise) => {
 const AVAILABLE_MODELS = {
         // Google AI
         'gemini':      { id: 'gemini-4-hydrogen',                          provider: 'google', apiUrl: 'generativelanguage.googleapis.com', apiPath: '/v1beta/openai/chat/completions', supportsThinking: false, supportsVision: true, maxTokens: 65536, ctxLimit: 32768, defaultTemperature: 0.7 },
+        'gemini-lite': { id: 'gemini-3.5-flash-lite',                          provider: 'google', apiUrl: 'generativelanguage.googleapis.com', apiPath: '/v1beta/openai/chat/completions', supportsThinking: false, supportsVision: true, maxTokens: 65536, ctxLimit: 32768, defaultTemperature: 0.7 },
         // Fast models
         'minimax':     { id: 'minimaxai/minimax-m3.1-flash',                   supportsThinking: false, supportsVision: true, maxTokens: 16384, ctxLimit: 40000, defaultTemperature: 1, seed: 0 },
         // Reasoning / thinking models
@@ -98,6 +99,24 @@ const AVAILABLE_MODELS = {
         // Image generation
         'flux':        { id: 'black-forest-labs/flux-3-image-klein',            supportsThinking: false, maxTokens: 4096, ctxLimit: 8192, apiKey: NVIDIA_API_KEY, apiUrl: 'ai.api.nvidia.com', apiPath: '/v1/genai/black-forest-labs/flux-3-image-klein', type: 'image_gen' }
 };
+
+// User-added models run on the server's existing Google or NVIDIA key; no user-supplied URLs or keys.
+// Entries are only added or overwritten, so a run in progress never loses its model.
+function loadCustomModels() {
+    let list;
+    try { list = store.getSetting('aether-custom-models'); } catch (error) {
+        console.warn('[Models] Could not read custom models:', error.message);
+        return;
+    }
+    if (!Array.isArray(list)) return;
+    for (const { key, modelId, provider } of list.filter(Boolean)) {
+        if (!/^custom-[a-z0-9]{1,32}$/.test(key) || !/^[\w./:-]{1,128}$/.test(modelId)) continue;
+        AVAILABLE_MODELS[key] = {
+            id: modelId, supportsThinking: false, supportsVision: false, maxTokens: 8192, ctxLimit: 32000,
+            ...(provider === 'google' && { provider, apiUrl: AVAILABLE_MODELS.gemini.apiUrl, apiPath: AVAILABLE_MODELS.gemini.apiPath })
+        };
+    }
+}
 
 const DEFAULT_MODEL = 'gemini';
 const VISION_MODEL = GEMINI_API_KEY ? 'gemini' : 'minimax';
@@ -190,7 +209,7 @@ setInterval(() => {
  */
 
 // Model timeout configuration - prevents ReDoS attacks
-const LONG_TIMEOUT_MODELS = new Set(['z-ai/glm-5.3-flash', 'gemini-4-hydrogen']);
+const LONG_TIMEOUT_MODELS = new Set(['z-ai/glm-5.3-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
 function getModelTimeout(modelId) {
     // Use exact match from Set instead of includes() to prevent ReDoS
     return LONG_TIMEOUT_MODELS.has(modelId) ? 120000 : 90000;
@@ -2081,6 +2100,7 @@ async function handleChatProxy(req, res) {
                 attachChatRun(run, res);
                 res = createChatRunResponse(run);
             }
+            loadCustomModels();
             // Optional user temperature (0-2), validated before use.
             const requestedTemperature = Number.isFinite(Number(rawTemperature))
                 ? Math.min(2, Math.max(0, Number(rawTemperature)))
